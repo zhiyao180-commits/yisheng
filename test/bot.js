@@ -8,6 +8,7 @@ function makeBots(sim, cfg = {}) {
   let pz = null;
   const bridges = (cfg.bridges || []).map(b => ({ ...b, go: false }));
   const ferries = (cfg.ferries || []).map(f => ({ ...f, st: 'wait' }));
+  const dz = cfg.dangle ? { ...cfg.dangle, st: 'lower' } : null;
   ferries.forEach((f, k) => { f.resetX = f.land != null ? f.land : (ferries[k + 1] && ferries[k + 1].land); });
   const mem = {};
   const known = new Set();   // 见过的弹出尖刺（像真人一样记住位置）
@@ -73,7 +74,8 @@ function makeBots(sim, cfg = {}) {
       if (sim._respawned) {
         for (const z of zones) { if (z.assign && z === pz) z.fails = (z.fails || 0) + 1; z.assign = null; }
         const cpx = sim.cp.x / T;
-        for (const f of ferries) if ((f.resetX || 1e9) > cpx) f.st = 'wait';   // 存档点之后的渡船重新排队
+        for (const f of ferries) if ((f.resetX || 1e9) > cpx) f.st = 'wait';
+        if (dz && !(sim.key && sim.key.carrier) && !sim.doorOpen) { dz.st = 'lower'; dz.active = false; }   // 存档点之后的渡船重新排队
         sim._respawned = false;
       }
     }
@@ -101,7 +103,8 @@ function makeBots(sim, cfg = {}) {
     }
 
     // 有人吊在半空太久（上不来也掉不下去）：使用“全员回到存档点”
-    for (const q of ps) { const mm = mem[q.id]; mm.airT = q.grounded ? 0 : (mm.airT || 0) + C.DT; if (mm.airT > 5) { sim.requestRespawn(); for (const k in mem) mem[k].airT = 0; break; } }
+    const dangling = dz && dz.st !== 'done' && dz.active;
+    for (const q of ps) { const mm = mem[q.id]; mm.airT = q.grounded ? 0 : (mm.airT || 0) + C.DT; if (mm.airT > (dangling ? 14 : 5)) { sim.requestRespawn(); for (const k in mem) mem[k].airT = 0; break; } }
 
     for (let idx = 0; idx < ps.length; idx++) {
       const p = ps[idx];
@@ -134,6 +137,26 @@ function makeBots(sim, cfg = {}) {
         if (bc < pz.end - 0.3 && cxTile - bc > 2.6 && cxTile > pz.end) r = 0;
       }
 
+      // —— 吊人取钥匙：绳子最前面的人下井，其余人站稳当锚；拿到钥匙后锚往回走把他拉上来
+      let dangleCtl = false;
+      if (dz && dz.st !== 'done') {
+        const ctr = (q) => (q.x + C.PW / 2) / T, front = Math.max(...ps.map(ctr));
+        if (front > dz.anchor - 4) dz.active = true;
+        if (dz.active) {
+          dangleCtl = true;
+          const dangler = ps[ps.length - 1], anchors = ps.slice(0, -1);
+          const got = sim.key && sim.key.carrier != null;
+          if (!got && dz.st === 'lower') {
+            if (p === dangler) { const d = dz.keyX - cxTile; r = d > 0.05 ? 1 : 0; l = d < -0.05 ? 1 : 0; }
+            else { const k = anchors.length - 1 - anchors.indexOf(p); const d = (dz.anchor - k * 0.5) - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0; }
+          } else {
+            dz.st = 'pull';
+            if (p === dangler) { l = 1; r = 0; }
+            else { const k = anchors.length - 1 - anchors.indexOf(p); const d = (dz.anchor - 5 - k * 0.5) - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0; }
+            if (dangler.grounded && feetRow(dangler) <= dz.topRow + 1 && ctr(dangler) < dz.wallX) dz.st = 'done';
+          }
+        }
+      }
       // —— 渡船 / 电梯：岸边集合 → 平台停靠时全员上船 → 站稳不动 → 到站全员下船
       const fz = ferries.find(f => f.st !== 'done');
       let ferryCtl = false;
@@ -190,7 +213,7 @@ function makeBots(sim, cfg = {}) {
         }
       }
       // —— 限时桥：最后几人踩压板，其余人在坑边等；全员就位后一起冲过去
-      for (const br of bridges) {
+      for (const br of (dangleCtl ? [] : bridges)) {
         const g2 = sim.gates[br.ch]; if (!g2) continue;
         const ctr = (q) => (q.x + C.PW / 2) / T;
         if (ps.every(q => ctr(q) > br.pitEnd + 0.6)) { br.go = false; continue; }
@@ -224,7 +247,7 @@ function makeBots(sim, cfg = {}) {
         }
       }
       // —— 站在高处时，若还有队友在身后低处没上来，先别往下走
-      if (!ferryCtl) {
+      if (!ferryCtl && !dangleCtl) {
         const fr = feetRow(p);
         const dropAhead = !solid(Math.floor((p.x + C.PW + 3) / T), fr);
         const lowerBehind = ps.some(q => q !== p && (q.x + C.PW / 2) < p.x && feetRow(q) > fr + 0.5);
@@ -236,7 +259,7 @@ function makeBots(sim, cfg = {}) {
         if (under === '>' && p.grounded && !(gateX > 0 && Math.abs(cxTile - gateX) < 8)) r = 1;
       }
       // —— 跳跃判断（上船、乘船时不跳）
-      const noJump = ferryCtl && fz && (fz.st === 'board' || fz.st === 'ride' || (fz.st === 'wait' && fz.from != null));
+      const noJump = dangleCtl || (ferryCtl && fz && (fz.st === 'board' || fz.st === 'ride' || (fz.st === 'wait' && fz.from != null)));
       if (p.grounded && r && !noJump) {
         const wa = wallAhead(p);
         const near = (p.x + C.PW + 3) > wa.cx * T - 4;
@@ -289,6 +312,9 @@ function makeBots(sim, cfg = {}) {
   };
 }
 const CFG = {
+ 4: { dangle: { anchor: 38.3, keyX: 41.75, wallX: 40.9, topRow: 7 },
+      bridges: [{ ch: 'b', plate: 33, pitStart: 41, pitEnd: 46 }],
+      ferries: [{ i: 0, wait: 70.3, land: 75.5 }] },
  2: { ferries: [
       { i: 0, wait: 12.3, land: 34.5 },
       { i: 1, wait: 40.3, land: 45.5 },
