@@ -9,6 +9,9 @@ const LEVELS = require('./shared/levels.js');
 const { Sim, C } = require('./shared/sim.js');
 
 const PORT = process.env.PORT || 3000;
+// 房卡：创建房间需要密码（与大富翁相同，仓库里只存哈希值）。想换密码：在 Render 的环境变量里设置 CREATE_PASSWORD
+const sha = (x) => crypto.createHash('sha256').update(String(x)).digest('hex');
+const PASS_HASH = process.env.CREATE_PASSWORD ? sha(process.env.CREATE_PASSWORD) : 'f21ce2390cc90e663ac24786ff3591e1b015daf8fc12ff9cdaefca5f8fd6b384';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
@@ -88,6 +91,10 @@ wss.on('connection', (ws) => {
 
     switch (msg.t) {
       case 'create': {
+        // 防止暴力猜密码：每个连接每分钟最多尝试 5 次
+        const now = Date.now(); me.tries = (me.tries || []).filter(t => now - t < 60000);
+        if (me.tries.length >= 5) return send(ws, { t: 'err', m: '尝试次数过多，请一分钟后再试' });
+        if (sha(msg.pw || '') !== PASS_HASH) { me.tries.push(now); return send(ws, { t: 'err', m: '房卡密码不正确。没有房卡的玩家可以输入房间号加入' }); }
         if (r) leaveRoom(me, true);
         const room = { code: code4(), host: me.id, members: [], started: false, sim: null, lv: 0, acc: 0 };
         rooms.set(room.code, room);

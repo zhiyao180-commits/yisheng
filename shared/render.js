@@ -74,7 +74,10 @@
       const c = L.grid[ty][tx], X = tx * T, Y = ty * T;
       const meta = metaOf(L);
       const ds = meta.dynIdx[ty * L.w + tx] != null && v.dy ? +v.dy[meta.dynIdx[ty * L.w + tx]] : 0;
-      if (c === '#' || c === 'X') {
+      if (c === 'X' && ds === 1) {
+        g.fillStyle = 'rgba(58,77,99,.12)'; g.fillRect(X, Y, T, T);
+        g.strokeStyle = 'rgba(58,77,99,.45)'; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.strokeRect(X + 1, Y + 1, T - 2, T - 2); g.setLineDash([]);
+      } else if (c === '#' || c === 'X') {
         g.fillStyle = COL.solid; g.fillRect(X - 0.5, Y - 0.5, T + 1, T + 1);
         const above = ty > 0 ? L.grid[ty - 1][tx] : '.';
         if (above !== '#' && above !== 'X') { g.fillStyle = COL.top; g.fillRect(X, Y, T, 4); }
@@ -179,7 +182,7 @@
     const dynIdx = {}, wAt = {}, wplat = []; let n = 0, goal = null, lock = null;
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       const c = L.grid[y][x];
-      if (c === 'C' || c === 'H' || c === 'P' || c === 'T') dynIdx[y * L.w + x] = n++;
+      if (c === 'C' || c === 'H' || c === 'P' || c === 'T' || c === 'X') dynIdx[y * L.w + x] = n++;
       if (c === 'G') goal = { x, y };
       if (c === 'D') lock = { x, y };
       if (c === 'W' && !(x > 0 && L.grid[y][x - 1] === 'W')) { let x2 = x; while (x2 + 1 < L.w && L.grid[y][x2 + 1] === 'W') x2++; for (let k = x; k <= x2; k++) wAt[y * L.w + k] = wplat.length; wplat.push({ x1: x, x2, y }); }

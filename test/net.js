@@ -2,7 +2,7 @@
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const PORT = 3999;
-const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT }, stdio: 'inherit' });
+const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CREATE_PASSWORD: 'test-pass' }, stdio: 'inherit' });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function client(name, token) {
   const ws = new WebSocket('ws://localhost:' + PORT);
@@ -16,7 +16,9 @@ let ok = true; const check = (n, c, i = '') => { console.log((c ? 'PASS ' : 'FAI
 (async () => {
   await wait(500);
   const a = client('甲'); await a.ready; await wait(100);
-  a.send({ t: 'create' }); await wait(150);
+  a.send({ t: 'create', pw: 'wrong' }); await wait(150);
+  check('密码错误不能建房', a.last.err && !a.last.room);
+  a.send({ t: 'create', pw: 'test-pass' }); await wait(150);
   const code = a.last.room && a.last.room.code;
   check('建房返回四位房间号', /^\d{4}$/.test(code), code);
   const b = client('乙'); await b.ready; await wait(100);

@@ -47,7 +47,7 @@
       this.dyn = []; this.dynAt = {};
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
         const c = L.grid[y][x];
-        if (c === 'C' || c === 'H' || c === 'P' || c === 'T') { this.dynAt[y * L.w + x] = this.dyn.length; this.dyn.push({ x, y, c, s: 0, t: 0, fy: 0, vy: 0 }); }
+        if (c === 'C' || c === 'H' || c === 'P' || c === 'T' || c === 'X') { this.dynAt[y * L.w + x] = this.dyn.length; this.dyn.push({ x, y, c, s: 0, t: 0, fy: 0, vy: 0 }); }
       }
       // 承重平台：W 横向连续为一组
       this.wplat = []; this.wAt = {};
@@ -189,9 +189,10 @@
     unstick(p) {
       if (!this.boxSolid(p.x, p.y, C.PW, C.PH)) return;
       for (let d = 1; d <= 96; d += 1) {
-        if (!this.boxSolid(p.x, p.y - d, C.PW, C.PH)) { p.y -= d; return; }
-        if (!this.boxSolid(p.x - d, p.y, C.PW, C.PH)) { p.x -= d; return; }
-        if (!this.boxSolid(p.x + d, p.y, C.PW, C.PH)) { p.x += d; return; }
+        if (!this.boxSolid(p.x, p.y - d, C.PW, C.PH)) { p.y -= d; p.vy = Math.min(p.vy, 0); return; }
+        if (!this.boxSolid(p.x - d, p.y, C.PW, C.PH)) { p.x -= d; p.vx = 0; return; }
+        if (!this.boxSolid(p.x + d, p.y, C.PW, C.PH)) { p.x += d; p.vx = 0; return; }
+        if (!this.boxSolid(p.x, p.y + d, C.PW, C.PH)) { p.y += d; return; }
       }
     }
 
@@ -382,6 +383,8 @@
           break;
         }
       }
+      // 安全网：任何人若与实心地块重叠，立即推到最近的空位
+      for (const p of ps) if (this.boxSolid(p.x + 1, p.y + 1, C.PW - 2, C.PH - 2)) this.unstick(p);
       for (const p of ps) if (p.emoteT > 0) { p.emoteT -= dt; if (p.emoteT <= 0) p.emote = null; }
     }
 
@@ -398,6 +401,12 @@
             const cx = d.x * T + T / 2, cy = d.y * T + T / 2;
             for (const p of ps) if (Math.abs(p.x + C.PW / 2 - cx) < 60 && Math.abs(p.y + C.PH / 2 - cy) < 48) { d.s = 1; d.t = 0.15; break; }
           } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; this.events.push({ e: 'pop' }); } }
+        } else if (d.c === 'X') {
+          // 假地面：有人掉进去后显形（变成虚线框），之后大家都能看出这是陷阱
+          if (d.s === 0 && ps.some(p => overlap(p.x, p.y, C.PW, C.PH, d.x * T, d.y * T, T, T))) {
+            for (const e of this.dyn) if (e.c === 'X' && Math.abs(e.x - d.x) <= 2 && Math.abs(e.y - d.y) <= 10) e.s = 1;
+            this.events.push({ e: 'fake' });
+          }
         } else if (d.c === 'T') {
           const bx = d.x * T, by = d.y * T;
           if (d.s === 0) {
@@ -431,7 +440,7 @@
       return false;
     }
     resetTraps() {
-      for (const d of this.dyn) if (d.c !== 'H') { d.s = 0; d.t = 0; d.fy = 0; d.vy = 0; }
+      for (const d of this.dyn) if (d.c !== 'H' && d.c !== 'X') { d.s = 0; d.t = 0; d.fy = 0; d.vy = 0; }
       this.crushed = null;
       if (this.goal) this.goal.passed.clear();
       for (const w of this.wplat) { w.down = false; w.t = 0; }

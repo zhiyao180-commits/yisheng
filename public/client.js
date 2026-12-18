@@ -96,6 +96,7 @@
         if (pendingAfterHello) { const f = pendingAfterHello; pendingAfterHello = null; f(); }
         break;
       case 'room': {
+        if (state.pendingPass) { try { localStorage.setItem('ys_pass', state.pendingPass); } catch (e) {} state.pendingPass = null; }
         const wasStarted = state.room && state.room.started;
         state.room = m;
         if (m.started) { if (!wasStarted || !$('game').classList.contains('active')) { state.snaps = []; state.lastLv = -1; state.cam.init = false; show('game'); } }
@@ -103,7 +104,7 @@
         updateHud();
         break;
       }
-      case 'err': $('homeMsg').textContent = m.m; $('roomMsg').textContent = m.m; break;
+      case 'err': state.pendingPass = null; $('homeMsg').style.color = ''; $('homeMsg').textContent = m.m; $('roomMsg').textContent = m.m; break;
       case 'left': state.room = null; state.mode = null; show('home'); break;
       case 's':
         m.rt = performance.now();
@@ -114,7 +115,15 @@
     }
   }
 
-  $('btnCreate').onclick = () => { localStorage.setItem('ys_name', nameInput.value.trim()); state.mode = 'online'; connect(() => wsSend({ t: 'create' })); };
+  const passInput = $('pass');
+  try { passInput.value = localStorage.getItem('ys_pass') || ''; } catch (e) {}
+  $('btnCreate').onclick = () => {
+    const pw = passInput.value;
+    if (!pw) { $('homeMsg').style.color = ''; $('homeMsg').textContent = '创建房间需要房卡密码；没有房卡请输入房间号加入'; return; }
+    localStorage.setItem('ys_name', nameInput.value.trim());
+    state.mode = 'online'; state.pendingPass = pw;
+    connect(() => wsSend({ t: 'create', pw }));
+  };
   $('btnJoin').onclick = () => {
     const code = $('joinCode').value.trim();
     if (!/^\d{4}$/.test(code)) { $('homeMsg').textContent = '请输入四位房间号'; return; }
