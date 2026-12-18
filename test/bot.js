@@ -41,7 +41,11 @@ function makeBots(sim, cfg = {}) {
   // 起跳路径上方是否有障碍（决定跳低一点）
   function lowCeiling(p) {
     const fr = feetRow(p), cx = Math.floor((p.x + C.PW / 2) / T);
-    for (let k = 0; k <= 3; k++) for (let r = fr - 3; r >= fr - 5; r--) if (solid(cx + k, r) || tileAt(cx + k, r) === 'v') return true;
+    // 正常跳的头顶最高约到 fr-3.15 行：实心块在 fr-4 及以下、倒刺在 fr-3 及以下才会撞到
+    for (let k = 0; k <= 3; k++) {
+      for (let r = fr - 2; r >= fr - 4; r--) if (solid(cx + k, r)) return true;
+      for (let r = fr - 2; r >= fr - 3; r--) if (tileAt(cx + k, r) === 'v') return true;
+    }
     return false;
   }
   function trapOverhead(p) {
@@ -226,6 +230,11 @@ function makeBots(sim, cfg = {}) {
         const lowerBehind = ps.some(q => q !== p && (q.x + C.PW / 2) < p.x && feetRow(q) > fr + 0.5);
         if (dropAhead && lowerBehind && p.grounded && !onPlayer(p) && !(pz && cxTile < pz.end + 1 && cxTile > pz.edge - 1)) r = 0;
       }
+      // —— 站在往前推的传送带上：不要停下等人
+      {
+        const under = tileAt(Math.floor((p.x + C.PW / 2) / T), feetRow(p));
+        if (under === '>' && p.grounded && !(gateX > 0 && Math.abs(cxTile - gateX) < 8)) r = 1;
+      }
       // —— 跳跃判断（上船、乘船时不跳）
       const noJump = ferryCtl && fz && (fz.st === 'board' || fz.st === 'ride' || (fz.st === 'wait' && fz.from != null));
       if (p.grounded && r && !noJump) {
@@ -260,7 +269,8 @@ function makeBots(sim, cfg = {}) {
           if (!solid(Math.floor((p.x + C.PW + 2) / T), fr)) {
             // 弹力绳会把跳远的人往回拽：身后的人靠近了再跳
             const bh = behind && behind.grounded ? (cxTile - (behind.x + C.PW / 2) / T) : 0;
-            if (bh > 1.2) r = 0; else { j = 1; m.shortJ = lowCeiling(p); }
+            const onFwd = tileAt(Math.floor((p.x + C.PW / 2) / T), fr) === '>';
+            if (bh > 1.2 && !onFwd) r = 0; else { j = 1; m.shortJ = lowCeiling(p); }
           }
         } else if (gapAhead(p) && onPlayer(p)) j = 1;
       }
