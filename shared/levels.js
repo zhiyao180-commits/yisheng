@@ -16,7 +16,7 @@
         for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++)
           if (y >= 0 && y < h && x >= 0 && x < w) g[y][x] = c;
       },
-      set(x, y, c) { g[y][x] = c; },
+      set(x, y, c) { if (x < 0 || x >= w || y < 0 || y >= h) throw new Error(name + ': 越界 ' + x + ',' + y); g[y][x] = c; },
       spawn(x, y) { L.spawn = { x, y }; },
       sign(x, y, text) { L.signs.push({ x, y, text }); },
       link(ch, cfg) { L.links[ch] = cfg; },
@@ -133,7 +133,7 @@
     build('深井取钥', '吊人 · 配重 · 限时桥', 121, 24, (m) => {
       m.rect(0, 12, 13, 23); m.set(13, 11, 's');
       m.rect(14, 7, 38, 23); m.set(39, 7, 'C'); m.set(40, 7, 'C'); m.rect(39, 8, 40, 23);
-      m.set(158, 6, 'P');
+      m.set(28, 6, 'P');
       m.rect(41, 22, 46, 22, '^'); m.rect(41, 23, 46, 23);
       m.set(33, 6, 'b'); m.link('b', { req: 2, mode: 'bridge', hold: 2.5 }); m.rect(41, 7, 46, 7, 'B');
       m.rect(47, 7, 70, 23);
