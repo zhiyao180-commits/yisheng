@@ -8,6 +8,7 @@
   const EMOTES = ['等一下', '跳！', '往左', '往右', '我先走', '拉我上去', '三、二、一', '好！'];
 
   function create(env) {
+    const popWarn = {};   // 弹出尖刺开始预警的时刻（客户端本地计时，用于闪烁）
     let ctx = null;
     const opts = { myId: null, mode: null, signSpin: 0 };
     const state = { get signSpin() { return opts.signSpin; } };
@@ -97,9 +98,16 @@
       } else if (c === 'H') {
         if (ds === 1) { g.fillStyle = '#5E5CE6'; g.fillRect(X, Y, T, T); g.fillStyle = '#7D7AFF'; g.fillRect(X, Y, T, 4); }
       } else if (c === 'P') {
-        if (ds >= 1) {
-          const h = ds === 2 ? 18 : 5; g.fillStyle = COL.spike;
-          for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(X + i * 16 + 1, Y + T); g.lineTo(X + i * 16 + 8, Y + T - h); g.lineTo(X + i * 16 + 15, Y + T); g.fill(); }
+        const k = ty * L.w + tx;
+        if (ds === 1) { if (!popWarn[k]) popWarn[k] = env.now(); } else delete popWarn[k];
+        if (ds === 2) {
+          g.fillStyle = COL.spike;
+          for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(X + i * 16 + 1, Y + T); g.lineTo(X + i * 16 + 8, Y + T - 18); g.lineTo(X + i * 16 + 15, Y + T); g.fill(); }
+        } else if (ds === 1 && Math.floor((env.now() - popWarn[k]) / 150) % 2 === 0) {
+          // 预警：尖刺从地缝里闪两下（亮 0.15 秒、灭 0.15 秒，共两次）再冒出
+          g.fillStyle = COL.spike;
+          g.fillRect(X + 2, Y + T - 3, T - 4, 3);
+          for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(X + i * 16 + 3, Y + T - 2); g.lineTo(X + i * 16 + 8, Y + T - 9); g.lineTo(X + i * 16 + 13, Y + T - 2); g.fill(); }
         }
       } else if (c === 'v') {
         g.fillStyle = COL.spike;

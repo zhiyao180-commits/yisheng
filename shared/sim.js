@@ -16,6 +16,7 @@
     DT: 1 / 60,
     MAX_PLAYERS: 6,
     SPRING_V: 900,    // 弹簧起跳速度 → 约弹起 7 格
+    POP_WARN: 0.6,    // 弹出尖刺冒出前的预警时间（闪两下）
     CONVEYOR: 120,    // 传送带速度（像素/秒）
     MOVER_H: 14,      // 移动平台厚度
   };
@@ -440,7 +441,7 @@
         } else if (d.c === 'P') {
           if (d.s === 0) {
             const cx = d.x * T + T / 2, cy = d.y * T + T / 2;
-            for (const p of ps) if (Math.abs(p.x + C.PW / 2 - cx) < 60 && Math.abs(p.y + C.PH / 2 - cy) < 48) { d.s = 1; d.t = 0.15; break; }
+            for (const p of ps) if (Math.abs(p.x + C.PW / 2 - cx) < 60 && Math.abs(p.y + C.PH / 2 - cy) < 48) { d.s = 1; d.t = C.POP_WARN; this.events.push({ e: 'warn' }); break; }
           } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; this.events.push({ e: 'pop' }); } }
         } else if (d.c === 'X') {
           // 假地面：有人掉进去后显形（变成虚线框），之后大家都能看出这是陷阱

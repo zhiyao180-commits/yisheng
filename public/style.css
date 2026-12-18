@@ -120,3 +120,11 @@ footer { position: fixed; bottom: calc(10px + var(--sb)); left: 0; right: 0; tex
   h1 { font-size: 24px; } .sub { font-size: 13px; } input, .btn { padding-top: 10px; padding-bottom: 10px; font-size: 16px; }
   footer { display: none; }
 }
+/* 测试人机：iOS 风格步进器 */
+.bot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 4px; }
+.bot-title { font-size: 16px; }
+.bot-sub { font-size: 13px; color: var(--sub); margin-top: 2px; }
+.stepper { display: flex; align-items: center; background: #EEEEF0; border-radius: 9px; height: 32px; }
+.stepper button { font: inherit; font-size: 20px; width: 44px; height: 32px; border: 0; background: transparent; color: var(--text); cursor: pointer; }
+.stepper button:disabled { color: #C7C7CC; }
+.stepper span { min-width: 22px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; border-left: 1px solid #D8D8DC; border-right: 1px solid #D8D8DC; line-height: 18px; }

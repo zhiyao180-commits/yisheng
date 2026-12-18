@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const LEVELS = require('./shared/levels.js');
 const { Sim, C } = require('./shared/sim.js');
+const Follow = require('./shared/follow.js');
 
 const PORT = process.env.PORT || 3000;
 // 房卡：创建房间需要密码（与大富翁相同，仓库里只存哈希值）。想换密码：在 Render 的环境变量里设置 CREATE_PASSWORD
@@ -40,7 +41,7 @@ function code4() {
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); }
 function roomInfo(r) {
   return { t: 'room', code: r.code, host: r.host, started: r.started, lv: r.sim ? r.sim.levelIdx : r.lv,
-    players: r.members.map(m => ({ id: m.id, name: m.name, look: m.look, online: !!m.ws })) };
+    players: r.members.map(m => ({ id: m.id, name: m.name, look: m.look, online: !!(m.ws || m.bot), bot: !!m.bot })) };
 }
 function broadcast(r, msg) { const s = JSON.stringify(msg); for (const m of r.members) send(m.ws, s); }
 function freeLook(r) { for (let i = 0; i < C.MAX_PLAYERS; i++) if (!r.members.some(m => m.look === i)) return i; return 0; }
@@ -50,9 +51,10 @@ function leaveRoom(m, hard) {
   if (hard) {
     r.members = r.members.filter(x => x !== m);
     if (r.sim) r.sim.removePlayer(m.id);
-    if (r.host === m.id && r.members.length) r.host = r.members[0].id;
+    const humans = r.members.filter(x => !x.bot);
+    if (r.host === m.id && humans.length) r.host = humans[0].id;
     m.room = null;
-    if (!r.members.length) rooms.delete(r.code); else broadcast(r, roomInfo(r));
+    if (!humans.length) rooms.delete(r.code); else broadcast(r, roomInfo(r));
   } else {
     m.ws = null; m.offlineAt = Date.now();
     if (r.sim) r.sim.setInput(m.id, {});
@@ -106,7 +108,7 @@ wss.on('connection', (ws) => {
         const room = rooms.get(String(msg.code));
         if (!room) return send(ws, { t: 'err', m: '房间不存在，请核对房间号' });
         if (room === r) return send(ws, roomInfo(room));
-        if (room.members.length >= C.MAX_PLAYERS) return send(ws, { t: 'err', m: '房间已满（最多 5 人）' });
+        if (room.members.length >= C.MAX_PLAYERS) return send(ws, { t: 'err', m: '房间已满（最多 6 人）' });
         if (r) leaveRoom(me, true);
         me.room = room; me.look = freeLook(room); room.members.push(me);
         if (room.sim) room.sim.addPlayer(me.id, me.name, me.look);
@@ -123,19 +125,33 @@ wss.on('connection', (ws) => {
         broadcast(r, roomInfo(r));
         break;
       }
+      case 'bot': {                                       // 测试人机：房主在大厅里增减
+        if (!r || r.host !== me.id || r.started) return;
+        if (msg.add) {
+          if (r.members.length >= C.MAX_PLAYERS) return send(ws, { t: 'err', m: '房间已满（最多 6 人）' });
+          const n = r.members.filter(x => x.bot).length + 1;
+          r.members.push({ id: nextId++, name: '人机' + n, look: freeLook(r), ws: null, bot: true, room: r });
+        } else {
+          const i = r.members.map(x => !!x.bot).lastIndexOf(true);
+          if (i >= 0) r.members.splice(i, 1);
+        }
+        broadcast(r, roomInfo(r));
+        break;
+      }
       case 'start': {
         if (!r || r.host !== me.id) return;
         const lv = Math.max(0, Math.min(LEVELS.length - 1, msg.lv | 0));
         r.sim = new Sim(LEVELS);
         for (const m of r.members) r.sim.addPlayer(m.id, m.name, m.look);
         r.sim.load(lv);
+        r.follow = Follow.create(r.sim, new Set(r.members.filter(m => m.bot).map(m => m.id)));
         r.started = true; r.lv = lv;
         broadcast(r, roomInfo(r));
         break;
       }
       case 'lobby': {
         if (!r || r.host !== me.id) return;
-        r.started = false; r.sim = null;
+        r.started = false; r.sim = null; r.follow = null;
         broadcast(r, roomInfo(r));
         break;
       }
@@ -156,7 +172,7 @@ setInterval(() => {
     if (!r.sim) continue;
     r.acc += dt;
     let n = 0;
-    while (r.acc >= C.DT && n < 8) { r.sim.step(); r.acc -= C.DT; n++; }
+    while (r.acc >= C.DT && n < 8) { if (r.follow) r.follow(); r.sim.step(); r.acc -= C.DT; n++; }
     if (n && r.sim.tick % 2 === 0 || n > 1) {
       broadcast(r, r.sim.snapshot());
       if (r.sim.events.length) { broadcast(r, { t: 'ev', l: r.sim.events }); r.sim.events = []; }

@@ -129,6 +129,8 @@
     if (!/^\d{4}$/.test(code)) { $('homeMsg').textContent = '请输入四位房间号'; return; }
     localStorage.setItem('ys_name', nameInput.value.trim()); state.mode = 'online'; connect(() => wsSend({ t: 'join', code }));
   };
+  $('botPlus').onclick = () => wsSend({ t: 'bot', add: true });
+  $('botMinus').onclick = () => wsSend({ t: 'bot', add: false });
   $('btnLeave').onclick = () => { wsSend({ t: 'leave' }); state.mode = null; state.room = null; show('home'); };
   $('btnInvite').onclick = async () => {
     const link = location.origin + location.pathname + '?room=' + state.room.code;
@@ -147,7 +149,7 @@
       li.appendChild(avatar(p.look, 36));
       const s = document.createElement('span'); s.textContent = `${i + 1}. ${p.name}` + (p.id === state.myId ? '（我）' : ''); li.appendChild(s);
       const tag = document.createElement('span'); tag.className = 'tag' + (p.online ? '' : ' off');
-      tag.textContent = !p.online ? '离线' : (p.id === r.host ? '房主' : ''); li.appendChild(tag);
+      tag.textContent = p.bot ? '人机' : !p.online ? '离线' : (p.id === r.host ? '房主' : ''); li.appendChild(tag);
       ul.appendChild(li);
     });
     const lp = $('lookPicker'); lp.innerHTML = '';
@@ -162,6 +164,9 @@
     const host = r.host === state.myId;
     levelButtons($('levelPicker'), state.selLv, (i) => { state.selLv = i; renderRoom(); }, host);
     $('btnStart').classList.toggle('hidden', !host);
+    $('botRow').classList.toggle('hidden', !host);
+    const nb = r.players.filter(p => p.bot).length;
+    $('botCount').textContent = nb; $('botMinus').disabled = nb === 0; $('botPlus').disabled = r.players.length >= 6;
     if (!host) $('roomMsg').textContent = '等待房主开始游戏';
     else if ($('roomMsg').textContent === '等待房主开始游戏') $('roomMsg').textContent = '';
   }
