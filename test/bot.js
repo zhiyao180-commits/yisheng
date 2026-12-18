@@ -43,7 +43,7 @@ function makeBots(sim, cfg = {}) {
   function lowCeiling(p) {
     const fr = feetRow(p), cx = Math.floor((p.x + C.PW / 2) / T);
     // 正常跳的头顶最高约到 fr-3.15 行：实心块在 fr-4 及以下、倒刺在 fr-3 及以下才会撞到
-    for (let k = 0; k <= 3; k++) {
+    for (let k = 0; k <= 5; k++) {
       for (let r = fr - 2; r >= fr - 4; r--) if (solid(cx + k, r)) return true;
       for (let r = fr - 2; r >= fr - 3; r--) if (tileAt(cx + k, r) === 'v') return true;
     }
@@ -84,7 +84,7 @@ function makeBots(sim, cfg = {}) {
     if (pz) {
       if (!pz.assign) { pz.assign = {}; for (const q of ps) pz.assign[q.id] = (q.x + C.PW / 2) / T > pz.end - 0.5 ? all.length - 1 : -1; }
       pz.cool = Math.max(0, pz.cool - C.DT);
-      const at = (q) => { const a = pz.assign[q.id]; return a < 0 ? q.grounded : (q.grounded && Math.abs((q.x + C.PW / 2) / T - all[a]) < 0.4); };
+      const at = (q) => { const a = pz.assign[q.id]; return a < 0 ? q.grounded : (q.grounded && Math.abs(q.vx) < 40 && Math.abs((q.x + C.PW / 2) / T - all[a]) < 0.4); };
       const front = ps[ps.length - 1];
       const done = ps.every(q => pz.assign[q.id] > lastPillar);
       const started = (front.x + C.PW / 2) / T > pz.edge - 1.2;
@@ -152,7 +152,7 @@ function makeBots(sim, cfg = {}) {
           } else {
             dz.st = 'pull';
             if (p === dangler) { l = 1; r = 0; }
-            else { const k = anchors.length - 1 - anchors.indexOf(p); const d = (dz.anchor - 5 - k * 0.5) - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0; }
+            else { const k = anchors.length - 1 - anchors.indexOf(p); const d = (dz.anchor - 3 - k * 0.5) - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0; }
             if (dangler.grounded && feetRow(dangler) <= dz.topRow + 1 && ctr(dangler) < dz.wallX) dz.st = 'done';
           }
         }
@@ -312,6 +312,10 @@ function makeBots(sim, cfg = {}) {
   };
 }
 const CFG = {
+ 5: { zones: [{ edge: 10.5, slots: [13.5, 16.5, 19.5], end: 22.6, queueMin: 6 }],
+      ferries: [{ i: 0, wait: 44.3, land: 64.5 }, { i: 1, wait: 152.3, land: 157.5 }],
+      dangle: { anchor: 133.3, keyX: 136.75, wallX: 135.9, topRow: 14 },
+      bridges: [{ ch: 'b', plate: 128, pitStart: 136, pitEnd: 141 }] },
  4: { dangle: { anchor: 38.3, keyX: 41.75, wallX: 40.9, topRow: 7 },
       bridges: [{ ch: 'b', plate: 33, pitStart: 41, pitEnd: 46 }],
       ferries: [{ i: 0, wait: 70.3, land: 75.5 }] },
