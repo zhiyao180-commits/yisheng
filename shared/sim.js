@@ -16,6 +16,8 @@
     DT: 1 / 60,
     MAX_PLAYERS: 6,
     SPRING_V: 900,    // 弹簧起跳速度 → 约弹起 7 格
+    CONVEYOR: 120,    // 传送带速度（像素/秒）
+    MOVER_H: 14,      // 移动平台厚度
   };
 
   function required(req, n) { return n <= 1 ? 1 : Math.min(req, n - 1); }
@@ -58,6 +60,8 @@
         for (let k = x; k <= x2; k++) this.wAt[y * L.w + k] = this.wplat.length;
         this.wplat.push({ x1: x, x2, y, lim, n: 0, down: false, t: 0 });
       }
+      // 移动平台：往返运动（正弦缓动），只能从上方落上去
+      this.movers = (L.movers || []).map(m => ({ x0: m.x * C.T, y0: m.y * C.T, w: m.w * C.T, dx: m.dx * C.T, dy: m.dy * C.T, period: m.period, phase: m.phase || 0, x: m.x * C.T, y: m.y * C.T, mdx: 0, mdy: 0 }));
       for (const ch in L.links) this.gates[ch] = { pressed: false, timer: 0, count: 0, req: L.links[ch].req };
       this.doorOpen = false;
       this.lockAt = {};
@@ -115,7 +119,7 @@
     }
     solidAt(tx, ty) {
       const c = this.tile(tx, ty);
-      if (c === '#') return true;
+      if (c === '#' || c === '<' || c === '>') return true;
       if (!this.doorOpen && this.lockAt && this.lockAt[ty * this.L.w + tx]) return true;
       if (c === 'T') return this.dyn[this.dynAt[ty * this.L.w + tx]].s < 2;
       if (c === 'C' || c === 'H') { const d = this.dyn[this.dynAt[ty * this.L.w + tx]]; return c === 'C' ? d.s !== 2 : d.s === 1; }
@@ -164,6 +168,14 @@
           if (s > 0) { p.y = Math.floor((p.y + C.PH) / T) * T - C.PH; hit = 1; }
           else { p.y = (Math.floor(p.y / T) + 1) * T; hit = -1; }
           break;
+        }
+        if (s > 0 && this.movers) {
+          for (let i = 0; i < this.movers.length; i++) {
+            const m = this.movers[i];
+            if (p.x + C.PW <= m.x + 2 || p.x >= m.x + m.w - 2) continue;
+            if (prevBottom <= m.y + 1 && p.y + C.PH > m.y) { p.y = m.y - C.PH; p.onMover = i; hit = 1; break; }
+          }
+          if (hit) break;
         }
         if (s > 0 && others) { // 踩在队友头上
           for (const q of others) {
@@ -278,12 +290,32 @@
         this.springPush(b, -nx * f * dt * kb, -ny * f * dt * kb);
       }
 
+      // 1.8 移动平台运动，并带着站在上面的人一起走
+      for (let i = 0; i < this.movers.length; i++) {
+        const m = this.movers[i];
+        // 往返一次：起点停 20% → 移动 30% → 终点停 20% → 返回 30%（移动段平滑加减速）
+        const ph = ((this.time / m.period + m.phase) % 1 + 1) % 1, sm = (k) => k * k * (3 - 2 * k);
+        const u = ph < 0.2 ? 0 : ph < 0.5 ? sm((ph - 0.2) / 0.3) : ph < 0.7 ? 1 : 1 - sm((ph - 0.7) / 0.3);
+        const nx = m.x0 + m.dx * u, ny = m.y0 + m.dy * u;
+        m.mdx = nx - m.x; m.mdy = ny - m.y; m.x = nx; m.y = ny; m.ph = ph; m.u = u;
+        for (const p of ps) if (p.onMover === i) {
+          this.moveX(p, m.mdx);
+          if (m.mdy < 0) { p.y = m.y - C.PH; if (this.boxSolid(p.x, p.y, C.PW, C.PH)) this.unstick(p); }
+          else p.y += m.mdy;
+        }
+      }
+
       // 2. 移动（自下而上处理，便于叠人）
       const order = ps.slice().sort((a, b) => b.y - a.y);
       for (const p of order) {
         const x0 = p.x;
         const base = p.stand != null ? byId[p.stand] : null;
         if (base) this.moveX(p, base.lastDx); // 被脚下的队友带着走
+        if (p.grounded && p.onMover == null) {
+          const ct = this.tile(Math.floor((p.x + C.PW / 2) / C.T), Math.floor((p.y + C.PH + 1) / C.T));
+          if (ct === '>' || ct === '<') this.moveX(p, (ct === '>' ? 1 : -1) * C.CONVEYOR * dt);
+        }
+        p.onMover = null;
         if (this.moveX(p, p.vx * dt)) p.vx = 0;
         p.stand = null;
         const hit = this.moveY(p, p.vy * dt + (p.vy >= 0 ? 0.5 : 0), ps);
@@ -313,7 +345,7 @@
       }
       // 被绳子拉离地面后重新判定落地
       for (const p of ps) {
-        if (p.grounded && !this.boxSolid(p.x, p.y + 1, C.PW, C.PH) && !this.onSomeone(p, ps)) p.grounded = false;
+        if (p.grounded && p.onMover == null && !this.boxSolid(p.x, p.y + 1, C.PW, C.PH) && !this.onSomeone(p, ps)) p.grounded = false;
       }
 
       // 3.5 弹簧：站上去或落上去即被弹起
@@ -331,7 +363,16 @@
       for (const pl of this.plates) {
         pl.n = 0;
         const px0 = pl.x * C.T, px1 = px0 + C.T, py = (pl.y + 1) * C.T;
-        for (const p of ps) if (p.grounded && Math.abs(p.y + C.PH - py) < 1.5 && p.x + C.PW > px0 + 3 && p.x < px1 - 3) pl.n++;
+        for (const p of ps) {
+          if (!p.grounded) continue;
+          // 直接踩在压板上，或叠在踩着压板的队友头上，都算人数
+          let q = p, ok = false;
+          for (let k = 0; k < 6 && q; k++) {
+            if (Math.abs(q.y + C.PH - py) < 1.5) { ok = q.x + C.PW > px0 + 3 && q.x < px1 - 3; break; }
+            const qq = q; q = ps.find(o => o !== qq && Math.abs(qq.y + C.PH - o.y) < 1.5 && qq.x + C.PW > o.x + 2 && qq.x < o.x + C.PW - 2);
+          }
+          if (ok) pl.n++;
+        }
         if (this.gates[pl.ch]) this.gates[pl.ch].count += pl.n;
       }
       for (const ch in this.gates) {
@@ -478,7 +519,7 @@
         p: this.players.map(p => [p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.face, p.grounded ? 1 : 0,
           Math.round(p.vx), p.emote == null ? -1 : p.emote]),
         key: this.key ? [Math.round(this.key.x), Math.round(this.key.y), this.key.carrier] : null,
-        g, d: this.doorOpen ? 1 : 0, dy: this.dynStr(), tr: this.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, Math.round(d.fy)] : null).filter(Boolean), gp: this.goal ? this.goal.passed.size : 0, w: this.wplat.map(w => [w.n, Math.min(w.lim, this.players.length), w.down ? 1 : 0]), f: this.flags.map(f => f.on ? 1 : 0), pl: this.plates.map(p => p.n),
+        g, d: this.doorOpen ? 1 : 0, dy: this.dynStr(), tr: this.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, Math.round(d.fy)] : null).filter(Boolean), gp: this.goal ? this.goal.passed.size : 0, mv: this.movers.map(m => [Math.round(m.x), Math.round(m.y)]), w: this.wplat.map(w => [w.n, Math.min(w.lim, this.players.length), w.down ? 1 : 0]), f: this.flags.map(f => f.on ? 1 : 0), pl: this.plates.map(p => p.n),
       };
     }
   }

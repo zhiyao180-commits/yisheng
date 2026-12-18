@@ -109,6 +109,20 @@
         if (!ws[2]) { g.fillStyle = ws[0] >= ws[1] ? '#E8A33D' : '#7FA6C4'; g.fillRect(X, Y, T, 10); g.fillStyle = '#4F7590'; g.fillRect(X, Y + 10, T, 2); if (tx % 2) { g.fillRect(X + T - 2, Y, 2, 10); } }
       } else if (c === 'T') {
         if (ds < 2) { const sx = ds === 1 ? Math.sin(env.now() / 20) * 2 : 0; drawRock(X + sx, Y); }
+      } else if (c === '<' || c === '>') {
+        g.fillStyle = '#3A3A3C'; g.fillRect(X, Y, T, T);
+        const off = ((env.now() / 1000) * C.CONVEYOR * (c === '>' ? 1 : -1)) % 16;
+        g.save(); g.beginPath(); g.rect(X, Y, T, 8); g.clip();
+        g.fillStyle = '#FFD60A';
+        for (let k = -16; k < T + 16; k += 16) {
+          const bx = X + k + off;
+          g.beginPath();
+          if (c === '>') { g.moveTo(bx, Y); g.lineTo(bx + 5, Y + 4); g.lineTo(bx, Y + 8); g.lineTo(bx + 3, Y + 8); g.lineTo(bx + 8, Y + 4); g.lineTo(bx + 3, Y); }
+          else { g.moveTo(bx + 8, Y); g.lineTo(bx + 3, Y + 4); g.lineTo(bx + 8, Y + 8); g.lineTo(bx + 5, Y + 8); g.lineTo(bx, Y + 4); g.lineTo(bx + 5, Y); }
+          g.fill();
+        }
+        g.restore();
+        g.fillStyle = '#48484A'; g.fillRect(X, Y + 8, T, 2);
       } else if (c === 's') {
         g.fillStyle = '#8E8E93'; g.fillRect(X + 4, Y + T - 6, T - 8, 6);
         g.fillStyle = '#C7C7CC'; for (let k = 0; k < 3; k++) g.fillRect(X + 9, Y + T - 12 - k * 4, T - 18, 2);
@@ -147,6 +161,12 @@
       g.fillStyle = on ? '#34C759' : '#C7C7CC'; g.beginPath(); g.moveTo(X + 11, Y - T + 4); g.lineTo(X + 28, Y - T + 11); g.lineTo(X + 11, Y - T + 18); g.fill();
     }
     const meta = metaOf(L);
+    if (v.mv && L.movers) v.mv.forEach(([mx, my], i) => {
+      const w = L.movers[i].w * T;
+      g.fillStyle = '#2C7BE5'; g.fillRect(mx, my, w, C.MOVER_H);
+      g.fillStyle = '#6EA8F5'; g.fillRect(mx, my, w, 3);
+      g.fillStyle = 'rgba(0,0,0,.18)'; for (let k = 8; k < w - 4; k += 16) g.fillRect(mx + k, my + 6, 6, 3);
+    });
     if (v.tr) for (const [i, fy] of v.tr) { for (const k in meta.dynIdx) if (meta.dynIdx[k] === i) { const tx = k % L.w, ty = Math.floor(k / L.w); drawRock(tx * T, ty * T + fy); } }
     meta.wplat.forEach((w, i) => {
       const ws = v.w ? v.w[i] : null; if (!ws || ws[2]) return;

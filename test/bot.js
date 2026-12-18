@@ -7,6 +7,8 @@ function makeBots(sim, cfg = {}) {
   const zones = (cfg.zones || (cfg.pillars ? [cfg.pillars] : [])).map(z => ({ ...z, cool: 0 }));
   let pz = null;
   const bridges = (cfg.bridges || []).map(b => ({ ...b, go: false }));
+  const ferries = (cfg.ferries || []).map(f => ({ ...f, st: 'wait' }));
+  ferries.forEach((f, k) => { f.resetX = f.land != null ? f.land : (ferries[k + 1] && ferries[k + 1].land); });
   const mem = {};
   const known = new Set();   // 见过的弹出尖刺（像真人一样记住位置）
   for (const p of sim.players) mem[p.id] = { jumpHeld: 0, lastX: p.x, stuckT: 0, shortJ: false };
@@ -27,7 +29,8 @@ function makeBots(sim, cfg = {}) {
   function gapAhead(p) {
     const fr = feetRow(p);
     const cx = Math.floor((p.x + C.PW + 6) / T);
-    const ground = (x) => { for (let r = fr; r <= fr + 6; r++) { if (hazard(x, r)) return false; if (solid(x, r)) return true; } return false; };
+    const onMv = (x) => (sim.movers || []).some(mv => x * T + T > mv.x + 2 && x * T < mv.x + mv.w - 2 && Math.abs(mv.y - fr * T) < 10);
+    const ground = (x) => { if (onMv(x)) return true; for (let r = fr; r <= fr + 6; r++) { if (hazard(x, r)) return false; if (solid(x, r)) return true; } return false; };
     return !ground(cx);
   }
   function hazardAhead(p) {
@@ -63,7 +66,12 @@ function makeBots(sim, cfg = {}) {
     {
       const fc = (ps[ps.length - 1].x + C.PW / 2) / T, rc = Math.min(...ps.map(q => (q.x + C.PW / 2) / T));
       pz = zones.find(z => fc > z.edge - 1.5 && rc < z.end + 0.5) || null;
-      if (sim._respawned) { for (const z of zones) { if (z.assign && z === pz) z.fails = (z.fails || 0) + 1; z.assign = null; } sim._respawned = false; }
+      if (sim._respawned) {
+        for (const z of zones) { if (z.assign && z === pz) z.fails = (z.fails || 0) + 1; z.assign = null; }
+        const cpx = sim.cp.x / T;
+        for (const f of ferries) if ((f.resetX || 1e9) > cpx) f.st = 'wait';   // 存档点之后的渡船重新排队
+        sim._respawned = false;
+      }
     }
     const all = pz ? [pz.edge, ...pz.slots, pz.end - 0.1, pz.end + 0.7, pz.end + 1.5, pz.end + 2.3, pz.end + 3.1, pz.end + 3.9] : [];
     const lastPillar = pz ? pz.slots.length : 0;            // all[lastPillar] 是最后一根桩
@@ -122,6 +130,39 @@ function makeBots(sim, cfg = {}) {
         if (bc < pz.end - 0.3 && cxTile - bc > 2.6 && cxTile > pz.end) r = 0;
       }
 
+      // —— 渡船 / 电梯：岸边集合 → 平台停靠时全员上船 → 站稳不动 → 到站全员下船
+      const fz = ferries.find(f => f.st !== 'done');
+      let ferryCtl = false;
+      if (fz) {
+        const mv = sim.movers[fz.i], ctr = (q) => (q.x + C.PW / 2) / T;
+        const front = Math.max(...ps.map(ctr));
+        const near = fz.from != null ? ps.some(q => q.onMover === fz.from || q.onMover === fz.i) || fz.st !== 'wait' : front > fz.wait - 4;
+        if (near) {
+          ferryCtl = true;
+          const atStart = mv.u === 0 && mv.ph > 0.01 && mv.ph < 0.14, atEnd = mv.u === 1 && mv.ph > 0.5 && mv.ph < 0.64;
+          const fromReady = fz.from == null || (sim.movers[fz.from].u === 1);
+          if (fz.st === 'wait') {
+            if (fz.from == null) { const tgt = fz.wait - 0.25 * (ps.length - 1 - idx); const d = tgt - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0; }
+            else { r = 0; l = 0; }
+            const ready = ps.every(q => q.grounded && (fz.from != null ? q.onMover === fz.from : ctr(q) > fz.wait - 2.2));
+            if (ready && atStart && fromReady) fz.st = 'board';
+          }
+          if (fz.st === 'board') {
+            const tgt = (mv.x + mv.w / 2) / T + (idx - (ps.length - 1) / 2) * 0.12; const d = tgt - cxTile; r = d > 0.08 ? 1 : 0; l = d < -0.08 ? 1 : 0;
+            if (ps.every(q => q.onMover === fz.i)) fz.st = 'ride';
+            else if (mv.ph > 0.2 && mv.ph < 0.5) fz.st = 'wait';                // 没赶上：等下一班
+          }
+          if (fz.st === 'ride') {
+            const tgt = (mv.x + mv.w / 2) / T; const d = tgt - cxTile; r = d > 0.15 ? 1 : 0; l = d < -0.15 ? 1 : 0;
+            if (atEnd) fz.st = fz.land != null ? 'land' : 'done';
+          }
+          if (fz.st === 'land') {
+            const d = fz.land - cxTile; r = d > 0.1 ? 1 : 0; l = d < -0.1 ? 1 : 0;
+            if (ps.every(q => q.grounded && q.onMover == null && ctr(q) > fz.land - 1.2)) fz.st = 'done';
+            if (ps.some(q => q.onMover === fz.i) && mv.ph > 0.7) fz.st = 'wait';
+          }
+        }
+      }
       // —— 锁：没钥匙的人在锁前停下
       if (sim.door && sim.goal && !sim.doorOpen) {
         const carrier = sim.key && sim.key.carrier === p.id;
@@ -179,14 +220,15 @@ function makeBots(sim, cfg = {}) {
         }
       }
       // —— 站在高处时，若还有队友在身后低处没上来，先别往下走
-      {
+      if (!ferryCtl) {
         const fr = feetRow(p);
         const dropAhead = !solid(Math.floor((p.x + C.PW + 3) / T), fr);
         const lowerBehind = ps.some(q => q !== p && (q.x + C.PW / 2) < p.x && feetRow(q) > fr + 0.5);
         if (dropAhead && lowerBehind && p.grounded && !onPlayer(p) && !(pz && cxTile < pz.end + 1 && cxTile > pz.edge - 1)) r = 0;
       }
-      // —— 跳跃判断
-      if (p.grounded && r) {
+      // —— 跳跃判断（上船、乘船时不跳）
+      const noJump = ferryCtl && fz && (fz.st === 'board' || fz.st === 'ride' || (fz.st === 'wait' && fz.from != null));
+      if (p.grounded && r && !noJump) {
         const wa = wallAhead(p);
         const near = (p.x + C.PW + 3) > wa.cx * T - 4;
         if (wa.h > 0 && near) {
@@ -237,6 +279,13 @@ function makeBots(sim, cfg = {}) {
   };
 }
 const CFG = {
+ 2: { ferries: [
+      { i: 0, wait: 12.3, land: 34.5 },
+      { i: 1, wait: 40.3, land: 45.5 },
+      { i: 2, wait: 64.3 },
+      { i: 3, from: 2, land: 96.5 },
+      { i: 4, wait: 130.3, land: 135.5 },
+    ], bridges: [{ ch: 'b', plate: 108, pitStart: 111, pitEnd: 116 }] },
  1: { zones: [{ edge: 38.5, slots: [41.5, 44.5, 47.5, 50.5], end: 53.6, queueMin: 34 }],
       bridges: [{ ch: 'b', plate: 60, pitStart: 63, pitEnd: 69 }] },
  0: { zones: [

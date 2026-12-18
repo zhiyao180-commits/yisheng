@@ -344,7 +344,7 @@
       players: sim.players.map(p => ({ id: p.id, x: p.x, y: p.y, face: p.face, gr: p.grounded, vx: p.vx, em: p.emote, look: p.look, name: p.name })),
       key: sim.key ? [sim.key.x, sim.key.y, sim.key.carrier] : null, g, d: sim.doorOpen, f: sim.flags.map(f => f.on), pl: sim.plates.map(p => p.n),
       dy: sim.dynStr(), tr: sim.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, d.fy] : null).filter(Boolean),
-      w: sim.wplat.map(w => [w.n, Math.min(w.lim, sim.players.length), w.down ? 1 : 0]), gp: sim.goal ? sim.goal.passed.size : 0,
+      w: sim.wplat.map(w => [w.n, Math.min(w.lim, sim.players.length), w.down ? 1 : 0]), gp: sim.goal ? sim.goal.passed.size : 0, mv: sim.movers.map(m => [m.x, m.y]),
     };
   }
   const INTERP = 90; // 毫秒：插值延迟，平滑网络抖动
@@ -363,7 +363,7 @@
     });
     let key = b.key;
     if (a.key && b.key) key = [a.key[0] + (b.key[0] - a.key[0]) * k, a.key[1] + (b.key[1] - a.key[1]) * k, b.key[2]];
-    return { lv: L.lv, ph: L.ph, pt: L.pt, tm: L.tm, dn: L.dn, players, key, g: L.g, d: L.d, f: L.f, pl: L.pl, dy: L.dy, tr: L.tr, w: L.w, gp: L.gp };
+    return { lv: L.lv, ph: L.ph, pt: L.pt, tm: L.tm, dn: L.dn, players, key, g: L.g, d: L.d, f: L.f, pl: L.pl, dy: L.dy, tr: L.tr, w: L.w, gp: L.gp, mv: (a.mv && b.mv && a.lv === b.lv) ? b.mv.map((m, i) => [a.mv[i][0] + (m[0] - a.mv[i][0]) * k, a.mv[i][1] + (m[1] - a.mv[i][1]) * k]) : L.mv };
   }
 
   // ---------------- 渲染 ----------------

@@ -21,7 +21,7 @@
       sign(x, y, text) { L.signs.push({ x, y, text }); },
       link(ch, cfg) { L.links[ch] = cfg; },
       weight(x1, x2, y, lim) { for (let x = x1; x <= x2; x++) g[y][x] = 'W'; L.weights[y * w + x1] = lim; },
-      mover(x, y, mw, dx, dy, period) { L.movers.push({ x, y, w: mw, dx, dy, period }); },
+      mover(x, y, mw, dx, dy, period, phase = 0) { L.movers.push({ x, y, w: mw, dx, dy, period, phase }); },
       min(n) { L.minPlayers = n; },
     };
     fn(api);
@@ -85,6 +85,26 @@
       m.set(18, 8, 'F'); m.set(35, 13, 'F'); m.set(54, 13, 'F'); m.set(72, 13, 'F'); m.set(94, 13, 'F');
       m.set(129, 13, 'F'); m.set(143, 7, 'F'); m.set(155, 13, 'F');
       m.set(111, 13, 'K'); m.set(172, 13, 'G');
+    }),
+    // 3 渡口：渡船 → 电梯 → 双船换乘 → 叠人取钥匙 → 限时桥 → 开锁 → 下降电梯 → 终点
+    build('渡口', '渡船 · 电梯 · 换乘', 156, 22, (m) => {
+      m.rect(0, 14, 12, 21);
+      m.mover(13, 14, 4, 14, 0, 9); m.rect(15, 9, 29, 9, 'v');
+      m.rect(31, 14, 40, 21); m.rect(31, 14, 32, 21, 'X');
+      m.mover(41, 14, 3, 0, -8, 8);
+      m.rect(44, 6, 60, 21); m.set(47, 5, 'P');
+      m.rect(61, 10, 64, 21);
+      m.mover(65, 10, 4, 12, 0, 10); m.mover(81, 10, 4, 10, 0, 10, 0.5); m.rect(81, 7, 94, 7, 'v');
+      m.rect(95, 10, 110, 21); m.rect(99, 7, 105, 9);
+      m.set(108, 9, 'b'); m.link('b', { req: 2, mode: 'bridge', hold: 2.0 });
+      m.rect(111, 10, 116, 10, 'B');
+      m.rect(117, 10, 130, 21);
+      m.set(122, 9, 'D'); m.rect(121, 0, 123, 7);
+      m.mover(131, 10, 3, 0, 6, 8);
+      m.rect(134, 16, 155, 21); m.set(144, 15, 'P');
+      m.spawn(3, 13);
+      m.set(35, 13, 'F'); m.set(50, 5, 'F'); m.set(62, 9, 'F'); m.set(96, 9, 'F'); m.set(119, 9, 'F'); m.set(137, 15, 'F');
+      m.set(102, 6, 'K'); m.set(151, 15, 'G');
     }),
   ];
 
