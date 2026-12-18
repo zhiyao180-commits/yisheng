@@ -23,7 +23,7 @@
     '...XXXXX...', '..XXXXXXX..', '.XXXXXXXXX.', '.XXXXXXXXX.', 'XXXXXXXXXXX', 'XXXXXWBXXWB',
     'XXXXXWBXXWB', 'XXXXXXXXXXX', '.XXXXXXXXX.', '.XXXXXXXXX.', '..XXXXXXX..', '..XXXXXXX..',
   ];
-  const FEET = { idle: ['..DDD.DDD..', '..DD...DD..'], walk: ['.DDD...DDD.', '.DD.....DD.'], walk2: ['...DD.DD...', '...DD.DD...'], jump: ['...DDDDD...', '...........'] };
+  const FEET = { idle: ['..DDD.DDD..', '..DD...DD..'], walk: ['.DDD...DDD.', '.DD.....DD.'], walk2: ['...DD.DD...', '...DD.DD...'], jump: ['...DDDDD...', '...........'], hang: ['...D...D...', '...D...D...'] };
   const ACC = {
     cap: { '-1': '...DDDDD...', '0': '..DDDDDDD..', '1': '..DDDDDDDDD' },
     beanie: { '-3': '.....W.....', '-2': '....WWW....', '-1': '..DDDDDDD..', '0': '.DDDDDDDDD.', '1': '.DLDLDLDLD.' },
@@ -33,15 +33,20 @@
   };
   const HEAD = 4, SW = 11, SH = 18; // 精灵：11×18 像素（含 4 行头饰空间），绘制时放大 2 倍
   const spriteCache = {};
-  function sprite(look, frame) {
-    const key = look + frame;
+  function sprite(look, frame, blink) {
+    const key = look + frame + (blink ? 'b' : '');
     if (spriteCache[key]) return spriteCache[key];
     const L = LOOKS[look % LOOKS.length];
     const cv = env.createCanvas(SW + 2, SH + 2);
     const g = cv.getContext('2d');
     const px = Array.from({ length: SH }, () => new Array(SW).fill(null));
     const pal = { X: L.c, D: L.d, W: '#FFFFFF', B: '#1C1C1E', L: '#FFFFFF', K: '#2C2C2E', Y: '#FFD60A', G: '#1E9A3E' };
-    BODY.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') px[y + HEAD][x] = pal[ch]; }));
+    BODY.forEach((r, y) => [...r].forEach((ch, x) => {
+      if (ch === '.') return;
+      let c = ch;
+      if (blink && (c === 'W' || c === 'B')) c = y === 6 ? 'B' : 'X';   // 闭眼：只留一道眼线
+      px[y + HEAD][x] = pal[c];
+    }));
     FEET[frame].forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') px[y + HEAD + BODY.length][x] = pal[ch]; }));
     const acc = ACC[L.acc];
     for (const k in acc) [...acc[k]].forEach((ch, x) => { if (ch !== '.') px[+k + HEAD][x] = pal[ch]; });
@@ -205,8 +210,21 @@
     g.fillStyle = '#B38F00'; g.fillRect(x + 3, y + b + 3, 4, 4);
   }
 
+  const anim = {}, parts = [];
+  function dust(x, y, n, dirY) {
+    for (let i = 0; i < n; i++) parts.push({ x: x + (Math.random() - 0.5) * 14, y: y - 2, vx: (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 40 + dirY * 20, life: 0.35 + Math.random() * 0.2, t: 0 });
+  }
+  function drawParticles(dt) {
+    const g = ctx;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const q = parts[i]; q.t += dt; if (q.t > q.life) { parts.splice(i, 1); continue; }
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 120 * dt;
+      g.fillStyle = `rgba(110,125,145,${(1 - q.t / q.life) * 0.55})`; g.fillRect(q.x - 2, q.y - 2, 4, 4);
+    }
+  }
   function drawPlayers(v, now) {
     const g = ctx;
+    drawParticles(Math.min(0.05, Math.max(0, now / 1000 - (anim._pt || now / 1000)))); anim._pt = now / 1000;
     // 绳子（先画，人物在上）
     const ps = v.players;
     g.strokeStyle = COL.rope; g.lineCap = 'round';
@@ -219,14 +237,34 @@
       g.lineWidth = 2.8 - stretch * 1.4;
       g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + sag, bx, by); g.stroke();
     }
+    const nowS = now / 1000, dt = Math.min(0.05, Math.max(0.001, nowS - (anim._t || nowS))); anim._t = nowS;
     for (const p of ps) {
+      let a = anim[p.id];
+      if (!a) a = anim[p.id] = { gr: p.gr, y: p.y, vy: 0, sq: 0, sv: 0, air: 0, blinkAt: nowS + 1 + Math.random() * 3 };
+      // 由位置变化估算竖直速度（联机快照里没有 vy）
+      const vyRaw = (p.y - a.y) / dt; a.vy += (vyRaw - a.vy) * Math.min(1, dt * 20); if (Math.abs(p.y - a.y) > 64) a.vy = 0; a.y = p.y;
+      if (!a.gr && p.gr && a.vyPrev > 220) { a.sv -= Math.min(5.5, a.vyPrev / 140); dust(p.x + C.PW / 2, p.y + C.PH, 5, 0); }   // 落地压扁
+      if (a.gr && !p.gr && a.vy < -150) { a.sv += a.vy < -700 ? 7 : 4.5; dust(p.x + C.PW / 2, p.y + C.PH, 3, -1); }        // 起跳拉长
+      a.air = p.gr ? 0 : a.air + dt;
+      a.gr = p.gr; a.vyPrev = a.vy;
+      // 弹簧阻尼：让形变回弹几下再停
+      const target = p.gr ? 0 : Math.max(-0.08, Math.min(0.14, -a.vy / 4500));
+      a.sv += ((target - a.sq) * 260 - a.sv * 16) * dt; a.sq += a.sv * dt; a.sq = Math.max(-0.32, Math.min(0.32, a.sq));
+      if (nowS > a.blinkAt + 0.13) a.blinkAt = nowS + 2.2 + Math.random() * 3.5;
+      const blink = nowS > a.blinkAt;
+
       const moving = Math.abs(p.vx) > 20;
-      const frame = !p.gr ? 'jump' : moving ? (Math.floor(now / 110 + p.id) % 2 ? 'walk' : 'walk2') : 'idle';
-      const s = sprite(p.look, frame);
-      const dx = p.x - 1 - 2, dy = p.y - HEAD * 2 - 2;
+      const step = Math.floor(now / 110 + p.id) % 2;
+      const hanging = !p.gr && a.air > 0.35 && Math.abs(a.vy) < 90;
+      const frame = !p.gr ? (hanging ? 'hang' : 'jump') : moving ? (step ? 'walk' : 'walk2') : 'idle';
+      const s = sprite(p.look, frame, blink);
+      const bob = p.gr && moving && step ? -2 : 0;
+      const sw = s.width * 2, sh = s.height * 2;
+      const sx = 1 - a.sq * 0.55, sy = 1 + a.sq;
+      const footX = p.x + C.PW / 2, footY = p.y + C.PH + 2 + bob;
       g.save();
-      if (p.face < 0) { g.translate(dx + s.width * 2, dy); g.scale(-1, 1); g.drawImage(s, 0, 0, s.width * 2, s.height * 2); }
-      else g.drawImage(s, dx, dy, s.width * 2, s.height * 2);
+      g.translate(footX, footY); g.scale(sx * (p.face < 0 ? -1 : 1), sy);
+      g.drawImage(s, -sw / 2 + (p.face < 0 ? -1 : 1) * 0, -sh, sw, sh);
       g.restore();
       const cx = p.x + C.PW / 2;
       if (p.id === opts.myId) { g.fillStyle = '#1C1C1E'; g.beginPath(); g.moveTo(cx - 5, p.y - 22); g.lineTo(cx + 5, p.y - 22); g.lineTo(cx, p.y - 16); g.fill(); }
