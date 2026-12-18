@@ -1,0 +1,483 @@
+// 游戏底层模拟：服务器与客户端（单机试玩）共用同一套代码，保证手感一致。
+(function (root) {
+  const C = {
+    T: 32,            // 格子尺寸
+    PW: 22, PH: 28,   // 角色碰撞盒
+    GRAV: 1800,       // 重力
+    JUMPV: 526,       // 起跳速度 → 最大跳高约 2.4 格
+    SPEED: 200,       // 最大水平速度 → 助跑可跳过 4 格坑，5 格跳不过
+    ACC_G: 2200, ACC_A: 1300, FRIC: 2600,
+    MAXFALL: 900,
+    ROPE_REST: 112,   // 弹力绳自然长度（3.5 格）：短于此长度时绳子松弛
+    ROPE: 160,        // 弹力绳最大长度（5 格）：拉到这里就拉不动了
+    ROPE_K: 22,       // 弹性系数：拉得越长，回拉越强
+    ROPE_DAMP: 3.0,   // 阻尼：让回弹逐渐平息
+    COYOTE: 0.09, JBUF: 0.12,
+    DT: 1 / 60,
+    MAX_PLAYERS: 6,
+    SPRING_V: 900,    // 弹簧起跳速度 → 约弹起 7 格
+  };
+
+  function required(req, n) { return n <= 1 ? 1 : Math.min(req, n - 1); }
+
+  class Sim {
+    constructor(levels) {
+      this.levels = levels;
+      this.players = [];      // 按加入顺序排列，即绳子连接顺序
+      this.tick = 0;
+      this.events = [];       // 一次性事件（音效/提示），由外部取走
+      this.load(0);
+    }
+
+    load(idx) {
+      const L = this.levels[idx];
+      this.levelIdx = idx;
+      this.L = L;
+      this.grid = L.grid;
+      this.plates = []; this.gates = {}; this.flags = []; this.key = null; this.door = null; this.goal = null;
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+        const c = L.grid[y][x];
+        if (c === 'K') this.key = { hx: x * C.T + 6, hy: y * C.T + 8, x: x * C.T + 6, y: y * C.T + 8, carrier: null };
+        else if (c === 'D') this.door = { x: x * C.T, y: (y - 1) * C.T, w: C.T, h: C.T * 2, tx: x, ty: y };
+        else if (c === 'G') this.goal = { x: x * C.T + C.T / 2, y: y * C.T, passed: new Set() };
+        else if (c === 'F') this.flags.push({ x, y, on: false });
+        else if (c >= 'a' && c <= 'z' && L.links[c]) this.plates.push({ x, y, ch: c, n: 0 });
+      }
+      // 动态机关：C 碎砖、H 隐形砖、P 弹出尖刺（按扫描顺序编号，客户端用同一顺序解析）
+      this.dyn = []; this.dynAt = {};
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+        const c = L.grid[y][x];
+        if (c === 'C' || c === 'H' || c === 'P' || c === 'T') { this.dynAt[y * L.w + x] = this.dyn.length; this.dyn.push({ x, y, c, s: 0, t: 0, fy: 0, vy: 0 }); }
+      }
+      // 承重平台：W 横向连续为一组
+      this.wplat = []; this.wAt = {};
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+        if (L.grid[y][x] !== 'W' || (x > 0 && L.grid[y][x - 1] === 'W')) continue;
+        let x2 = x; while (x2 + 1 < L.w && L.grid[y][x2 + 1] === 'W') x2++;
+        const lim = (L.weights && L.weights[y * L.w + x]) || 2;
+        for (let k = x; k <= x2; k++) this.wAt[y * L.w + k] = this.wplat.length;
+        this.wplat.push({ x1: x, x2, y, lim, n: 0, down: false, t: 0 });
+      }
+      for (const ch in L.links) this.gates[ch] = { pressed: false, timer: 0, count: 0, req: L.links[ch].req };
+      this.doorOpen = false;
+      this.lockAt = {};
+      if (this.goal && this.door) { this.lockAt[this.door.ty * L.w + this.door.tx] = 1; this.lockAt[(this.door.ty - 1) * L.w + this.door.tx] = 1; }
+      this.cp = { x: L.spawn.x * C.T + 5, y: (L.spawn.y + 1) * C.T - C.PH };
+      this.phase = 'play';
+      this.phaseT = 0;
+      this.deaths = 0;
+      this.time = 0;
+      this.respawnAll();
+      this.events.push({ e: 'level', i: idx });
+    }
+
+    addPlayer(id, name, look) {
+      const p = { id, name, look, x: 0, y: 0, vx: 0, vy: 0, grounded: false, stand: null, face: 1,
+        inp: { l: 0, r: 0, j: 0 }, jprev: 0, jbuf: 0, coyote: 0, lastDx: 0, emote: null, emoteT: 0 };
+      this.players.push(p);
+      this.placeAtCheckpoint(p, this.players.length - 1);
+      return p;
+    }
+    removePlayer(id) {
+      const p = this.players.find(q => q.id === id);
+      if (this.key && this.key.carrier === id) this.dropKey();
+      this.players = this.players.filter(q => q.id !== id);
+      for (const q of this.players) if (q.stand === id) q.stand = null;
+      return p;
+    }
+    setInput(id, inp) {
+      const p = this.players.find(q => q.id === id);
+      if (!p) return;
+      p.inp.l = inp.l ? 1 : 0; p.inp.r = inp.r ? 1 : 0; p.inp.j = inp.j ? 1 : 0;
+    }
+
+    placeAtCheckpoint(p, i) {
+      p.x = this.cp.x + (i % 5) * 6; p.y = this.cp.y; p.vx = 0; p.vy = 0; p.stand = null; p.grounded = true;
+    }
+    respawnAll() {
+      if (this.dyn) this.resetTraps();
+      this.players.forEach((p, i) => this.placeAtCheckpoint(p, i));
+      // 钥匙：存档点在钥匙原位之后时，钥匙留在持有者身上；否则放回原位
+      if (this.key && !this.doorOpen) {
+        const k = this.key;
+        if (!(k.carrier && this.cp.x > k.hx && this.players.some(p => p.id === k.carrier))) this.dropKey();
+      }
+    }
+    // 任何玩家都可以让全队回到存档点（被卡住时使用）
+    requestRespawn() { if (this.phase === 'play') { this.phase = 'dead'; this.phaseT = 0.6; this.events.push({ e: 'reset' }); this._respawned = true; } }
+    dropKey() { const k = this.key; k.carrier = null; k.x = k.hx; k.y = k.hy; }
+
+    // ---------- 地形查询 ----------
+    tile(tx, ty) {
+      if (tx < 0 || tx >= this.L.w) return '#';
+      if (ty < 0 || ty >= this.L.h) return '.';
+      return this.grid[ty][tx];
+    }
+    solidAt(tx, ty) {
+      const c = this.tile(tx, ty);
+      if (c === '#') return true;
+      if (!this.doorOpen && this.lockAt && this.lockAt[ty * this.L.w + tx]) return true;
+      if (c === 'T') return this.dyn[this.dynAt[ty * this.L.w + tx]].s < 2;
+      if (c === 'C' || c === 'H') { const d = this.dyn[this.dynAt[ty * this.L.w + tx]]; return c === 'C' ? d.s !== 2 : d.s === 1; }
+      if (c === 'W') return !this.wplat[this.wAt[ty * this.L.w + tx]].down;
+      if (c === 'X' || c === 'P' || c === 'K' || c === 'D' || c === 'F') return false;
+      if (c >= 'A' && c <= 'Z') {
+        const ch = c.toLowerCase(), link = this.L.links[ch], g = this.gates[ch];
+        if (!link) return false;
+        return link.mode === 'bridge' ? g.pressed : !g.pressed;
+      }
+      return false;
+    }
+    boxSolid(x, y, w, h) {
+      const T = C.T;
+      const x0 = Math.floor(x / T), x1 = Math.floor((x + w - 0.001) / T);
+      const y0 = Math.floor(y / T), y1 = Math.floor((y + h - 0.001) / T);
+      for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (this.solidAt(tx, ty)) return true;
+      return false;
+    }
+
+    // 沿单轴移动并与地形碰撞，返回是否被挡住
+    moveX(p, dx) {
+      let hit = false;
+      while (Math.abs(dx) > 0.0001) {
+        const s = Math.max(-8, Math.min(8, dx)); dx -= s;
+        p.x += s;
+        if (this.boxSolid(p.x, p.y, C.PW, C.PH)) {
+          const T = C.T;
+          if (s > 0) p.x = Math.floor((p.x + C.PW) / T) * T - C.PW - 0.001;
+          else p.x = (Math.floor(p.x / T) + 1) * T + 0.001;
+          if (this.boxSolid(p.x, p.y, C.PW, C.PH)) p.x -= s; // 兜底
+          hit = true; break;
+        }
+      }
+      return hit;
+    }
+    moveY(p, dy, others) {
+      let hit = 0;
+      while (Math.abs(dy) > 0.0001) {
+        const s = Math.max(-8, Math.min(8, dy)); dy -= s;
+        const prevBottom = p.y + C.PH;
+        p.y += s;
+        if (s < 0) this.revealHidden(p);
+        if (this.boxSolid(p.x, p.y, C.PW, C.PH)) {
+          const T = C.T;
+          if (s > 0) { p.y = Math.floor((p.y + C.PH) / T) * T - C.PH; hit = 1; }
+          else { p.y = (Math.floor(p.y / T) + 1) * T; hit = -1; }
+          break;
+        }
+        if (s > 0 && others) { // 踩在队友头上
+          for (const q of others) {
+            if (q === p) continue;
+            if (p.x + C.PW <= q.x + 2 || p.x >= q.x + C.PW - 2) continue;
+            if (prevBottom <= q.y + 0.5 && p.y + C.PH > q.y) {
+              p.y = q.y - C.PH; p.stand = q.id; hit = 1; break;
+            }
+          }
+          if (hit) break;
+        }
+      }
+      return hit;
+    }
+    revealHidden(p) {
+      const T = C.T, ty = Math.floor(p.y / T);
+      for (let tx = Math.floor(p.x / T); tx <= Math.floor((p.x + C.PW - 0.001) / T); tx++) {
+        if (this.tile(tx, ty) !== 'H') continue;
+        const d = this.dyn[this.dynAt[ty * this.L.w + tx]];
+        if (d.s === 0) { d.s = 1; this.events.push({ e: 'hidden', id: p.id }); }
+      }
+    }
+    unstick(p) {
+      if (!this.boxSolid(p.x, p.y, C.PW, C.PH)) return;
+      for (let d = 1; d <= 96; d += 1) {
+        if (!this.boxSolid(p.x, p.y - d, C.PW, C.PH)) { p.y -= d; return; }
+        if (!this.boxSolid(p.x - d, p.y, C.PW, C.PH)) { p.x -= d; return; }
+        if (!this.boxSolid(p.x + d, p.y, C.PW, C.PH)) { p.x += d; return; }
+      }
+    }
+
+    // 绳子拉人：横向被墙挡住、且绳子向上拉时，把被挡住的部分转为向上攀爬（绳子绕过墙角）
+    pull(p, mx, my) {
+      const x0 = p.x;
+      const blocked = this.moveX(p, mx);
+      let extra = 0;
+      if (blocked && my < 0) {
+        extra = Math.max(0, Math.abs(mx) - Math.abs(p.x - x0));
+        if (p.vy > 0) p.vy = 0;
+      }
+      this.moveY(p, my - extra, null);
+    }
+
+    // 弹力作用到人：横向被墙挡住、且绳子向上拉时，横向分量转为向上（顺着墙被拉上去）
+    springPush(p, dvx, dvy) {
+      const blocked = this.boxSolid(p.x + Math.sign(dvx) * 1.5, p.y, C.PW, C.PH);
+      if (blocked && dvy < 0) { p.vy += dvy - Math.abs(dvx); if (p.vx * dvx > 0) p.vx = 0; }
+      else { p.vx += dvx; p.vy += dvy; }
+    }
+
+    invMass(p) {
+      if (!p.grounded) return 1;
+      const moving = p.inp.l !== p.inp.r;
+      return moving ? 0.3 : 0.1; // 站稳不动的人最能“扛住”绳子
+    }
+
+    // ---------- 主循环 ----------
+    step() {
+      const dt = C.DT;
+      this.tick++;
+      if (this.phase !== 'play') {
+        this.phaseT -= dt;
+        if (this.phaseT <= 0) {
+          if (this.phase === 'dead') { this.phase = 'play'; this.respawnAll(); }
+          else if (this.phase === 'clear') {
+            const next = this.levelIdx + 1;
+            if (next < this.levels.length) this.load(next); else { this.phase = 'done'; this.phaseT = 1e9; }
+          }
+        }
+        return;
+      }
+      this.time += dt;
+      const ps = this.players;
+      const byId = {}; for (const p of ps) byId[p.id] = p;
+
+      // 1. 输入与速度
+      for (const p of ps) {
+        const dir = p.inp.r - p.inp.l;
+        if (dir) p.face = dir;
+        const acc = p.grounded ? C.ACC_G : C.ACC_A;
+        if (dir) p.vx += dir * acc * dt;
+        else if (p.grounded) { const f = C.FRIC * dt; p.vx = Math.abs(p.vx) <= f ? 0 : p.vx - Math.sign(p.vx) * f; }
+        else p.vx *= 0.99;
+        p.vx = Math.max(-C.SPEED * 1.6, Math.min(C.SPEED * 1.6, p.vx));
+        if (dir && Math.abs(p.vx) > C.SPEED) p.vx -= Math.sign(p.vx) * Math.min(Math.abs(p.vx) - C.SPEED, acc * dt);
+
+        if (p.inp.j && !p.jprev) p.jbuf = C.JBUF;
+        if (!p.inp.j && p.jprev && p.vy < -200) p.vy *= 0.55; // 松手跳得更低
+        p.jprev = p.inp.j;
+        p.jbuf = Math.max(0, p.jbuf - dt);
+        p.coyote = p.grounded ? C.COYOTE : Math.max(0, p.coyote - dt);
+        if (p.jbuf > 0 && p.coyote > 0) {
+          p.vy = -C.JUMPV; p.jbuf = 0; p.coyote = 0; p.grounded = false; p.stand = null;
+          this.events.push({ e: 'jump', id: p.id });
+        }
+        p.vy = Math.min(C.MAXFALL, p.vy + C.GRAV * dt);
+      }
+
+      // 1.5 弹力绳：超过自然长度后产生回拉力（带阻尼，会回弹）
+      for (let i = 0; i + 1 < ps.length; i++) {
+        const a = ps[i], b = ps[i + 1];
+        const dx = (b.x - a.x), dy = (b.y - a.y), d = Math.hypot(dx, dy);
+        if (d <= C.ROPE_REST || d < 0.001) continue;
+        const nx = dx / d, ny = dy / d;
+        const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        const f = C.ROPE_K * (d - C.ROPE_REST) + C.ROPE_DAMP * vrel;
+        if (f <= 0) continue;
+        const wa = this.invMass(a), wb = this.invMass(b), ws = wa + wb;
+        const ka = 2 * wa / ws, kb = 2 * wb / ws;
+        this.springPush(a, nx * f * dt * ka, ny * f * dt * ka);
+        this.springPush(b, -nx * f * dt * kb, -ny * f * dt * kb);
+      }
+
+      // 2. 移动（自下而上处理，便于叠人）
+      const order = ps.slice().sort((a, b) => b.y - a.y);
+      for (const p of order) {
+        const x0 = p.x;
+        const base = p.stand != null ? byId[p.stand] : null;
+        if (base) this.moveX(p, base.lastDx); // 被脚下的队友带着走
+        if (this.moveX(p, p.vx * dt)) p.vx = 0;
+        p.stand = null;
+        const hit = this.moveY(p, p.vy * dt + (p.vy >= 0 ? 0.5 : 0), ps);
+        if (hit === 1) { if (p.vy > 300) this.events.push({ e: 'land', id: p.id }); p.vy = 0; p.grounded = true; }
+        else { if (hit === -1) p.vy = Math.max(0, p.vy); p.grounded = false; }
+        p.lastDx = p.x - x0;
+      }
+
+      // 3. 绳索约束（相邻两人之间，只限最大长度）
+      for (let it = 0; it < 4; it++) {
+        for (let i = 0; i + 1 < ps.length; i++) {
+          const a = ps[i], b = ps[i + 1];
+          const ax = a.x + C.PW / 2, ay = a.y + C.PH / 2, bx = b.x + C.PW / 2, by = b.y + C.PH / 2;
+          const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+          if (d <= C.ROPE || d < 0.001) continue;
+          const nx = dx / d, ny = dy / d, err = d - C.ROPE;
+          const wa = this.invMass(a), wb = this.invMass(b), ws = wa + wb;
+          const ka = wa / ws, kb = wb / ws;
+          this.pull(a, nx * err * ka, ny * err * ka);
+          this.pull(b, -nx * err * kb, -ny * err * kb);
+          const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vrel > 0) {
+            a.vx += nx * vrel * ka; a.vy += ny * vrel * ka;
+            b.vx -= nx * vrel * kb; b.vy -= ny * vrel * kb;
+          }
+        }
+      }
+      // 被绳子拉离地面后重新判定落地
+      for (const p of ps) {
+        if (p.grounded && !this.boxSolid(p.x, p.y + 1, C.PW, C.PH) && !this.onSomeone(p, ps)) p.grounded = false;
+      }
+
+      // 3.5 弹簧：站上去或落上去即被弹起
+      for (const p of ps) {
+        if (p.vy < 0) continue;
+        const tx0 = Math.floor((p.x + 4) / C.T), tx1 = Math.floor((p.x + C.PW - 4) / C.T), ty = Math.floor((p.y + C.PH - 2) / C.T);
+        for (let tx = tx0; tx <= tx1; tx++) if (this.tile(tx, ty) === 's') { p.vy = -C.SPRING_V; p.grounded = false; p.stand = null; p.coyote = 0; this.events.push({ e: 'spring', id: p.id }); break; }
+      }
+
+      // 4. 机关
+      this.updateTraps(ps, dt);
+
+      // 5. 压板与闸门
+      for (const ch in this.gates) this.gates[ch].count = 0;
+      for (const pl of this.plates) {
+        pl.n = 0;
+        const px0 = pl.x * C.T, px1 = px0 + C.T, py = (pl.y + 1) * C.T;
+        for (const p of ps) if (p.grounded && Math.abs(p.y + C.PH - py) < 1.5 && p.x + C.PW > px0 + 3 && p.x < px1 - 3) pl.n++;
+        if (this.gates[pl.ch]) this.gates[pl.ch].count += pl.n;
+      }
+      for (const ch in this.gates) {
+        const g = this.gates[ch], link = this.L.links[ch];
+        g.req = required(link.req, ps.length);
+        const was = g.pressed;
+        if (g.count >= g.req) { g.pressed = true; g.timer = link.hold || 0; }
+        else if (g.pressed) { g.timer -= dt; if (g.timer <= 0) g.pressed = false; }
+        if (was !== g.pressed) {
+          this.events.push({ e: g.pressed ? 'gateOn' : 'gateOff', ch });
+          for (const p of ps) this.unstick(p);
+        }
+      }
+
+      // 6. 钥匙、存档、门、死亡
+      const k = this.key;
+      for (const p of ps) {
+        if (k && !k.carrier && !this.doorOpen && overlap(p.x, p.y, C.PW, C.PH, k.x, k.y, 20, 16)) {
+          k.carrier = p.id; this.events.push({ e: 'key', id: p.id });
+        }
+        for (const f of this.flags) {
+          const fx = f.x * C.T, fy = f.y * C.T;
+          if (!f.on && overlap(p.x, p.y, C.PW, C.PH, fx, fy - C.T, C.T, C.T * 2)) {
+            for (const g of this.flags) if (g.x <= f.x) g.on = true;
+            this.cp = { x: fx + 5, y: (f.y + 1) * C.T - C.PH };
+            this.events.push({ e: 'flag' });
+          }
+        }
+      }
+      if (k && k.carrier) {
+        const c = byId[k.carrier];
+        if (c) { k.x = c.x + 1; k.y = c.y - 18; }
+        if (c && this.door && overlap(c.x, c.y, C.PW, C.PH, this.door.x - 6, this.door.y, this.door.w + 12, this.door.h)) {
+          this.doorOpen = true; k.carrier = null; k.x = -999; this.events.push({ e: 'door' });
+        }
+      }
+      if (this.goal && ps.length) {
+        for (const p of ps) if (!this.goal.passed.has(p.id) && p.x + C.PW / 2 > this.goal.x) { this.goal.passed.add(p.id); this.events.push({ e: 'sign', id: p.id, left: ps.length - this.goal.passed.size }); }
+        if (ps.every(p => this.goal.passed.has(p.id))) { this.phase = 'clear'; this.phaseT = 2.5; this.events.push({ e: 'clear', t: this.time }); }
+      } else if (this.doorOpen && ps.length) {
+        const d = this.door;
+        const all = ps.every(p => overlap(p.x, p.y, C.PW, C.PH, d.x - C.T, d.y, d.w + C.T * 2, d.h));
+        if (all) { this.phase = 'clear'; this.phaseT = 3; this.events.push({ e: 'clear', t: this.time }); }
+      }
+      for (const p of ps) {
+        if (p.y > this.L.h * C.T + 40 || this.touchSpike(p) || this.crushed === p.id) {
+          this.phase = 'dead'; this.phaseT = 1.1; this.deaths++; this._respawned = true;
+          this.events.push({ e: 'dead', id: p.id });
+          break;
+        }
+      }
+      for (const p of ps) if (p.emoteT > 0) { p.emoteT -= dt; if (p.emoteT <= 0) p.emote = null; }
+    }
+
+    updateTraps(ps, dt) {
+      const T = C.T;
+      for (const d of this.dyn) {
+        if (d.c === 'C') {
+          if (d.s === 0) {
+            for (const p of ps) if (p.grounded && Math.abs(p.y + C.PH - d.y * T) < 1.5 && p.x + C.PW > d.x * T + 1 && p.x < d.x * T + T - 1) { d.s = 1; d.t = 0.45; break; }
+          } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; d.t = 3.5; this.events.push({ e: 'crumble' }); } }
+          else if (d.s === 2) { d.t -= dt; if (d.t <= 0 && !ps.some(p => overlap(p.x, p.y, C.PW, C.PH, d.x * T, d.y * T, T, T))) d.s = 0; }
+        } else if (d.c === 'P') {
+          if (d.s === 0) {
+            const cx = d.x * T + T / 2, cy = d.y * T + T / 2;
+            for (const p of ps) if (Math.abs(p.x + C.PW / 2 - cx) < 60 && Math.abs(p.y + C.PH / 2 - cy) < 48) { d.s = 1; d.t = 0.15; break; }
+          } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; this.events.push({ e: 'pop' }); } }
+        } else if (d.c === 'T') {
+          const bx = d.x * T, by = d.y * T;
+          if (d.s === 0) {
+            for (const p of ps) if (p.y > by && Math.abs(p.x + C.PW / 2 - (bx + T / 2)) < T * 0.75) { d.s = 1; d.t = 0.45; this.events.push({ e: 'shake' }); break; }
+          } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; d.vy = 0; } }
+          else if (d.s === 2) {
+            d.vy = Math.min(1100, d.vy + C.GRAV * 1.2 * dt); d.fy += d.vy * dt;
+            const yy = by + d.fy;
+            for (const p of ps) if (overlap(p.x + 2, p.y, C.PW - 4, C.PH, bx + 2, yy, T - 4, T)) { this.crushed = p.id; }
+            const ty = Math.floor((yy + T) / T);
+            if (yy > this.L.h * T || this.boxSolid(bx + 4, yy + 2, T - 8, T - 2) && ty > d.y + 1) { d.s = 3; this.events.push({ e: 'thud' }); }
+          }
+        }
+      }
+      const n = ps.length;
+      for (const w of this.wplat) {
+        const x0 = w.x1 * T, x1 = (w.x2 + 1) * T, top = w.y * T;
+        w.n = 0;
+        if (!w.down) for (const p of ps) if (p.grounded && p.y + C.PH <= top + 1.5 && p.y + C.PH > top - C.PH * 4 - 2 && p.x + C.PW > x0 + 6 && p.x < x1 - 6 && this.restsOn(p, ps, top)) w.n++;
+        const lim = Math.min(w.lim, n);
+        if (!w.down && w.n > lim) { w.down = true; w.t = 3; this.events.push({ e: 'weight' }); }
+        else if (w.down) { w.t -= dt; if (w.t <= 0 && !ps.some(p => overlap(p.x, p.y, C.PW, C.PH, x0, top, x1 - x0, T))) w.down = false; }
+      }
+    }
+    // 是否（直接或踩着队友）压在某一高度的平台上
+    restsOn(p, ps, top) {
+      for (let k = 0, q = p; k < 6 && q; k++) {
+        if (Math.abs(q.y + C.PH - top) < 1.5) return true;
+        q = ps.find(o => o !== q && Math.abs(q.y + C.PH - o.y) < 1.5 && q.x + C.PW > o.x + 2 && q.x < o.x + C.PW - 2);
+      }
+      return false;
+    }
+    resetTraps() {
+      for (const d of this.dyn) if (d.c !== 'H') { d.s = 0; d.t = 0; d.fy = 0; d.vy = 0; }
+      this.crushed = null;
+      if (this.goal) this.goal.passed.clear();
+      for (const w of this.wplat) { w.down = false; w.t = 0; }
+    }
+
+    onSomeone(p, ps) {
+      for (const q of ps) {
+        if (q === p) continue;
+        if (Math.abs(p.y + C.PH - q.y) < 1.5 && p.x + C.PW > q.x + 2 && p.x < q.x + C.PW - 2) return true;
+      }
+      return false;
+    }
+    touchSpike(p) {
+      const T = C.T;
+      const x0 = Math.floor(p.x / T), x1 = Math.floor((p.x + C.PW) / T);
+      const y0 = Math.floor(p.y / T) - 1, y1 = Math.floor((p.y + C.PH) / T);
+      for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++)
+        {
+          const c = this.tile(tx, ty);
+          if ((c === '^' || (c === 'P' && this.dyn[this.dynAt[ty * this.L.w + tx]].s === 2)) && overlap(p.x + 3, p.y, C.PW - 6, C.PH, tx * T + 4, ty * T + 14, T - 8, 18)) return true;
+          if (c === 'v' && overlap(p.x + 3, p.y, C.PW - 6, C.PH, tx * T + 4, ty * T, T - 8, 16)) return true;
+        }
+      return false;
+    }
+
+    dynStr() { let r = ''; for (const d of this.dyn) r += d.s; return r; }
+    emote(id, i) { const p = this.players.find(q => q.id === id); if (p) { p.emote = i; p.emoteT = 2.2; } }
+
+    // 网络快照（尽量精简）
+    snapshot() {
+      const g = {}; for (const ch in this.gates) g[ch] = [this.gates[ch].pressed ? 1 : 0, this.gates[ch].count, this.gates[ch].req];
+      return {
+        t: 's', k: this.tick, lv: this.levelIdx, ph: this.phase, pt: +this.phaseT.toFixed(2),
+        tm: +this.time.toFixed(1), dn: this.deaths,
+        p: this.players.map(p => [p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.face, p.grounded ? 1 : 0,
+          Math.round(p.vx), p.emote == null ? -1 : p.emote]),
+        key: this.key ? [Math.round(this.key.x), Math.round(this.key.y), this.key.carrier] : null,
+        g, d: this.doorOpen ? 1 : 0, dy: this.dynStr(), tr: this.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, Math.round(d.fy)] : null).filter(Boolean), gp: this.goal ? this.goal.passed.size : 0, w: this.wplat.map(w => [w.n, Math.min(w.lim, this.players.length), w.down ? 1 : 0]), f: this.flags.map(f => f.on ? 1 : 0), pl: this.plates.map(p => p.n),
+      };
+    }
+  }
+
+  function overlap(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+
+  const api = { Sim, C, required };
+  if (typeof module !== 'undefined') module.exports = api; else root.RopeSim = api;
+})(this);

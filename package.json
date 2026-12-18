@@ -1,0 +1,9 @@
+{
+  "name": "yisheng-daodi",
+  "version": "0.1.0",
+  "description": "一绳到底：多人实时联机绳索协作平台游戏",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test/physics.js && node test/net.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

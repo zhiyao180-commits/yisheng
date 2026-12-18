@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#F2F2F7">
+<title>一绳到底</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 首页 -->
+<section id="home" class="screen active">
+  <div class="card home-card">
+    <h1>一绳到底</h1>
+    <p class="sub">所有人被一根绳子连在一起，只有全员到达，才算过关。</p>
+    <label class="field"><span>昵称</span><input id="name" maxlength="8" placeholder="输入昵称" autocomplete="off"></label>
+    <button id="btnCreate" class="btn primary online-only">创建房间</button>
+    <div class="row online-only">
+      <input id="joinCode" inputmode="numeric" maxlength="4" placeholder="四位房间号" autocomplete="off">
+      <button id="btnJoin" class="btn">加入</button>
+    </div>
+    <button id="btnLocal" class="btn">单机试玩</button>
+    <p id="homeMsg" class="msg"></p>
+  </div>
+  <footer>Designed by Jeremy</footer>
+</section>
+
+<!-- 房间 -->
+<section id="room" class="screen">
+  <div class="card room-card">
+    <div class="room-head">
+      <div><div class="label">房间号</div><div id="roomCode" class="code">----</div></div>
+      <button id="btnInvite" class="btn small">复制邀请链接</button>
+    </div>
+    <div class="label">队员（按加入顺序用绳子相连）</div>
+    <ul id="playerList" class="players"></ul>
+    <div class="label">选择角色</div>
+    <div id="lookPicker" class="looks"></div>
+    <div class="label">关卡</div>
+    <div id="levelPicker" class="levels"></div>
+    <button id="btnStart" class="btn primary">开始游戏</button>
+    <p id="roomMsg" class="msg"></p>
+    <button id="btnLeave" class="btn plain">离开房间</button>
+  </div>
+</section>
+
+<!-- 单机试玩设置 -->
+<section id="localSetup" class="screen">
+  <div class="card room-card">
+    <h2>单机试玩</h2>
+    <p class="sub">一台设备操作多个角色，点击顶部头像切换当前角色。适合熟悉地图与手感。</p>
+    <div class="label">角色数量</div>
+    <div id="countPicker" class="seg"></div>
+    <div class="label">关卡</div>
+    <div id="localLevelPicker" class="levels"></div>
+    <button id="btnLocalStart" class="btn primary">开始</button>
+    <button id="btnLocalBack" class="btn plain">返回</button>
+  </div>
+</section>
+
+<!-- 游戏 -->
+<section id="game" class="screen">
+  <canvas id="cv"></canvas>
+  <div id="touch"></div>
+  <div class="hud hud-left">
+    <div id="hudLevel" class="pill"></div>
+    <div id="hudStats" class="pill muted"></div>
+  </div>
+  <div id="switcher" class="hud hud-center"></div>
+  <div class="hud hud-right">
+    <button id="btnEmote" class="icon-btn" aria-label="快捷喊话"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></button>
+    <button id="btnMenu" class="icon-btn" aria-label="菜单"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 8h14M5 16h14"/></svg></button>
+  </div>
+  <div id="emotes" class="emotes hidden"></div>
+  <div id="stick" class="stick hidden"><div class="knob"></div></div>
+  <div id="jumpBtn" class="jump-btn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></div>
+  <div id="banner" class="banner hidden"></div>
+  <div id="center" class="center-card hidden"></div>
+  <div id="conn" class="conn hidden">正在重新连接…</div>
+
+  <div id="menu" class="sheet-wrap hidden">
+    <div class="sheet">
+      <button id="mResume" class="btn primary">继续游戏</button>
+      <button id="mReset" class="btn">全员回到存档点</button>
+      <button id="mHelp" class="btn">操作说明</button>
+      <button id="mFull" class="btn">全屏</button>
+      <button id="mRestart" class="btn">重新开始本关</button>
+      <button id="mLobby" class="btn">返回房间</button>
+      <button id="mQuit" class="btn plain danger">退出</button>
+    </div>
+  </div>
+
+  <div id="tutorial" class="tut hidden">
+    <div class="tut-zone left"><div class="tut-hint">按住并左右拖动<br>移动</div></div>
+    <div class="tut-zone right"><div class="tut-hint">轻点跳跃<br>按住更久跳得更高</div></div>
+    <div class="tut-card">
+      <div id="tutStep" class="tut-step"></div>
+      <h3 id="tutTitle"></h3>
+      <p id="tutText"></p>
+      <div class="tut-actions"><button id="tutSkip" class="btn plain">跳过</button><button id="tutNext" class="btn primary">下一步</button></div>
+    </div>
+  </div>
+</section>
+
+<div id="rotate" class="rotate"><div><div class="rot-icon"></div><p>请将手机横过来</p><span>横屏可看到更大的视野</span></div></div>
+
+<script src="/shared/levels.js"></script>
+<script src="/shared/sim.js"></script>
+<script src="/shared/render.js"></script>
+<script src="client.js"></script>
+</body>
+</html>

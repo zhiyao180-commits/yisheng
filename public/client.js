@@ -1,0 +1,474 @@
+// 一绳到底 · 客户端（渲染、触控、联机、单机试玩、教学）
+(function () {
+  'use strict';
+  const { Sim, C } = window.RopeSim;
+  const LEVELS = window.LEVELS;
+  const T = C.T;
+  const STANDALONE = !!window.STANDALONE;   // 打包的单机页面：无服务器
+  const $ = (id) => document.getElementById(id);
+  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  if (!isTouch) document.body.classList.add('no-touch');
+
+  const R = window.RopeRender.create({ createCanvas: (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, now: () => performance.now() });
+  const { LOOKS, sprite, avatar, COL, metaOf } = R;
+
+  // ---------------- 音效（极简） ----------------
+  let actx = null;
+  function beep(f, d = 0.08, type = 'square', v = 0.04, slide = 0) {
+    if (!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + 0.02);
+  }
+  function unlockAudio() { if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} if (actx && actx.state === 'suspended') actx.resume(); }
+  addEventListener('pointerdown', unlockAudio, { capture: true });
+  const buzz = (ms) => { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
+  function onEvents(list) {
+    for (const e of list) {
+      const mine = e.id === state.myId;
+      if (e.e === 'jump' && mine) { beep(420, 0.08, 'square', 0.03, 260); buzz(6); }
+      else if (e.e === 'key') { beep(880, 0.08); setTimeout(() => beep(1320, 0.12), 80); }
+      else if (e.e === 'door') { beep(523, 0.1, 'triangle', 0.06); setTimeout(() => beep(784, 0.18, 'triangle', 0.06), 100); }
+      else if (e.e === 'dead') { beep(220, 0.3, 'sawtooth', 0.04, -150); buzz(40); }
+      else if (e.e === 'flag') beep(660, 0.1, 'triangle', 0.05);
+      else if (e.e === 'spring') beep(330, 0.16, 'sine', 0.06, 500);
+      else if (e.e === 'sign') { state.signSpin = performance.now() + 600; beep(988, 0.08, 'triangle', 0.05); }
+      else if (e.e === 'gateOn') beep(500, 0.06, 'triangle', 0.04);
+      else if (e.e === 'clear') { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'triangle', 0.06), i * 110)); }
+    }
+  }
+
+  // ---------------- 全局状态 ----------------
+  const EMOTES = ['等一下', '跳！', '往左', '往右', '我先走', '拉我上去', '三、二、一', '好！'];
+  const state = {
+    mode: null,             // 'online' | 'local'
+    myId: null, token: sessionStorage.getItem('ys_token'), room: null,
+    snaps: [], view: null, lastLv: -1, ping: 0,
+    local: null, localCount: 3, localLv: 0, ctrl: 0, selLv: 0,
+    input: { l: 0, r: 0, j: 0 }, sentInput: '',
+    cam: { x: 0, y: 0, init: false },
+  };
+
+  // ---------------- 页面切换 ----------------
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+    document.body.classList.toggle('in-game', id === 'game');
+    if (id === 'game') { resize(); maybeTutorial(); }
+  }
+  const nameInput = $('name');
+  nameInput.value = localStorage.getItem('ys_name') || '';
+  const myName = () => (nameInput.value.trim() || '玩家').slice(0, 8);
+  nameInput.addEventListener('change', () => localStorage.setItem('ys_name', nameInput.value.trim()));
+  if (STANDALONE) document.querySelectorAll('.online-only').forEach(e => e.classList.add('hidden'));
+
+  function levelButtons(el, sel, onPick, enabled = true) {
+    el.innerHTML = '';
+    LEVELS.forEach((L, i) => {
+      const b = document.createElement('button');
+      b.innerHTML = `<b>${i + 1}. ${L.name}</b><span>${L.sub}</span>`;
+      b.className = i === sel ? 'sel' : ''; b.disabled = !enabled;
+      b.onclick = () => onPick(i);
+      el.appendChild(b);
+    });
+  }
+
+  // ---------------- 联机 ----------------
+  let ws = null, wsTimer = null, pendingAfterHello = null;
+  function connect(after) {
+    pendingAfterHello = after || pendingAfterHello;
+    if (ws && ws.readyState <= 1) { if (ws.readyState === 1 && after) { after(); pendingAfterHello = null; } return; }
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+    ws = new WebSocket(url);
+    ws.onopen = () => { $('conn').classList.add('hidden'); wsSend({ t: 'hello', name: myName(), token: state.token }); };
+    ws.onmessage = (ev) => onMsg(JSON.parse(ev.data));
+    ws.onclose = () => {
+      if (state.mode === 'online') { $('conn').classList.remove('hidden'); clearTimeout(wsTimer); wsTimer = setTimeout(() => connect(), 1500); }
+    };
+  }
+  function wsSend(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+  setInterval(() => { if (state.mode === 'online') wsSend({ t: 'ping', c: performance.now() }); }, 2000);
+
+  function onMsg(m) {
+    switch (m.t) {
+      case 'welcome':
+        state.myId = m.id; state.token = m.token; sessionStorage.setItem('ys_token', m.token);
+        if (pendingAfterHello) { const f = pendingAfterHello; pendingAfterHello = null; f(); }
+        break;
+      case 'room': {
+        const wasStarted = state.room && state.room.started;
+        state.room = m;
+        if (m.started) { if (!wasStarted || !$('game').classList.contains('active')) { state.snaps = []; state.lastLv = -1; state.cam.init = false; show('game'); } }
+        else { renderRoom(); if (!$('room').classList.contains('active')) show('room'); }
+        updateHud();
+        break;
+      }
+      case 'err': $('homeMsg').textContent = m.m; $('roomMsg').textContent = m.m; break;
+      case 'left': state.room = null; state.mode = null; show('home'); break;
+      case 's':
+        m.rt = performance.now();
+        state.snaps.push(m); if (state.snaps.length > 30) state.snaps.shift();
+        break;
+      case 'ev': onEvents(m.l); break;
+      case 'pong': state.ping = Math.round(performance.now() - m.c); break;
+    }
+  }
+
+  $('btnCreate').onclick = () => { localStorage.setItem('ys_name', nameInput.value.trim()); state.mode = 'online'; connect(() => wsSend({ t: 'create' })); };
+  $('btnJoin').onclick = () => {
+    const code = $('joinCode').value.trim();
+    if (!/^\d{4}$/.test(code)) { $('homeMsg').textContent = '请输入四位房间号'; return; }
+    localStorage.setItem('ys_name', nameInput.value.trim()); state.mode = 'online'; connect(() => wsSend({ t: 'join', code }));
+  };
+  $('btnLeave').onclick = () => { wsSend({ t: 'leave' }); state.mode = null; state.room = null; show('home'); };
+  $('btnInvite').onclick = async () => {
+    const link = location.origin + location.pathname + '?room=' + state.room.code;
+    try { await navigator.clipboard.writeText(link); $('roomMsg').style.color = '#34C759'; $('roomMsg').textContent = '邀请链接已复制'; }
+    catch (e) { prompt('复制下面的链接发给队友：', link); }
+    setTimeout(() => { $('roomMsg').textContent = ''; $('roomMsg').style.color = ''; }, 2000);
+  };
+  $('btnStart').onclick = () => wsSend({ t: 'start', lv: state.selLv });
+
+  function renderRoom() {
+    const r = state.room; if (!r) return;
+    $('roomCode').textContent = r.code;
+    const ul = $('playerList'); ul.innerHTML = '';
+    r.players.forEach((p, i) => {
+      const li = document.createElement('li');
+      li.appendChild(avatar(p.look, 36));
+      const s = document.createElement('span'); s.textContent = `${i + 1}. ${p.name}` + (p.id === state.myId ? '（我）' : ''); li.appendChild(s);
+      const tag = document.createElement('span'); tag.className = 'tag' + (p.online ? '' : ' off');
+      tag.textContent = !p.online ? '离线' : (p.id === r.host ? '房主' : ''); li.appendChild(tag);
+      ul.appendChild(li);
+    });
+    const lp = $('lookPicker'); lp.innerHTML = '';
+    const me = r.players.find(p => p.id === state.myId);
+    LOOKS.forEach((L, i) => {
+      const b = document.createElement('button');
+      const taken = r.players.some(p => p.look === i && p.id !== state.myId);
+      b.disabled = taken; b.className = me && me.look === i ? 'sel' : '';
+      b.appendChild(avatar(i, 36)); b.onclick = () => wsSend({ t: 'look', i });
+      lp.appendChild(b);
+    });
+    const host = r.host === state.myId;
+    levelButtons($('levelPicker'), state.selLv, (i) => { state.selLv = i; renderRoom(); }, host);
+    $('btnStart').classList.toggle('hidden', !host);
+    if (!host) $('roomMsg').textContent = '等待房主开始游戏';
+    else if ($('roomMsg').textContent === '等待房主开始游戏') $('roomMsg').textContent = '';
+  }
+
+  // ---------------- 单机试玩 ----------------
+  $('btnLocal').onclick = () => { renderLocalSetup(); show('localSetup'); };
+  $('btnLocalBack').onclick = () => show('home');
+  function renderLocalSetup() {
+    const seg = $('countPicker'); seg.innerHTML = '';
+    for (let n = 1; n <= 5; n++) {
+      const b = document.createElement('button'); b.textContent = n + ' 人';
+      b.className = n === state.localCount ? 'sel' : ''; b.onclick = () => { state.localCount = n; renderLocalSetup(); };
+      seg.appendChild(b);
+    }
+    levelButtons($('localLevelPicker'), state.localLv, (i) => { state.localLv = i; renderLocalSetup(); });
+  }
+  $('btnLocalStart').onclick = () => startLocal(state.localLv);
+  function startLocal(lv) {
+    state.mode = 'local';
+    const sim = new Sim(LEVELS);
+    for (let i = 0; i < state.localCount; i++) sim.addPlayer(i + 1, '角色' + (i + 1), i);
+    sim.load(lv);
+    state.local = { sim, acc: 0 };
+    state.ctrl = 0; state.myId = 1; state.lastLv = -1; state.cam.init = false;
+    renderSwitcher();
+    show('game');
+  }
+  function renderSwitcher() {
+    const el = $('switcher'); el.innerHTML = '';
+    if (state.mode !== 'local' || state.localCount < 2) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const box = document.createElement('div'); box.className = 'switch';
+    for (let i = 0; i < state.localCount; i++) {
+      const b = document.createElement('button'); b.className = i === state.ctrl ? 'sel' : '';
+      b.appendChild(avatar(i, 30));
+      b.onclick = () => { state.local.sim.setInput(state.myId, {}); state.ctrl = i; state.myId = i + 1; renderSwitcher(); };
+      box.appendChild(b);
+    }
+    el.appendChild(box);
+  }
+
+  // ---------------- 输入：触控与键盘 ----------------
+  const touchEl = $('touch'), stick = $('stick'), knob = stick.firstElementChild, jumpBtn = $('jumpBtn');
+  const pointers = new Map();
+  touchEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); touchEl.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse') return;
+    const left = e.clientX < innerWidth * 0.45;
+    pointers.set(e.pointerId, { side: left ? 'L' : 'R', ox: e.clientX, oy: e.clientY, dx: 0 });
+    if (left) { stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.classList.remove('hidden'); knob.style.transform = ''; }
+    applyTouch();
+  });
+  touchEl.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    if (p.side === 'L') {
+      let dx = e.clientX - p.ox;
+      if (Math.abs(dx) > 56) { p.ox = e.clientX - Math.sign(dx) * 56; dx = Math.sign(dx) * 56; stick.style.left = p.ox + 'px'; } // 摇杆跟随手指
+      p.dx = dx; knob.style.transform = `translateX(${dx * 0.7}px)`;
+    }
+    applyTouch();
+  });
+  const endPointer = (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    pointers.delete(e.pointerId);
+    if (p.side === 'L' && ![...pointers.values()].some(q => q.side === 'L')) stick.classList.add('hidden');
+    applyTouch();
+  };
+  touchEl.addEventListener('pointerup', endPointer); touchEl.addEventListener('pointercancel', endPointer);
+  function applyTouch() {
+    let l = 0, r = 0, j = 0;
+    for (const p of pointers.values()) {
+      if (p.side === 'L') { if (p.dx < -12) l = 1; else if (p.dx > 12) r = 1; }
+      else j = 1;
+    }
+    jumpBtn.classList.toggle('on', !!j);
+    state.touchIn = { l, r, j }; syncInput();
+  }
+  const keys = new Set();
+  addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    keys.add(e.code); syncInput();
+    if (/^Digit[1-8]$/.test(e.code) && state.mode) sendEmote(+e.code.slice(5) - 1);
+    if (e.code === 'Tab' && state.mode === 'local') { e.preventDefault(); const n = (state.ctrl + 1) % state.localCount; state.local.sim.setInput(state.myId, {}); state.ctrl = n; state.myId = n + 1; renderSwitcher(); }
+    if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  });
+  addEventListener('keyup', (e) => { keys.delete(e.code); syncInput(); });
+  addEventListener('blur', () => { keys.clear(); pointers.clear(); applyTouch(); });
+  function syncInput() {
+    const t = state.touchIn || {};
+    const inp = {
+      l: (t.l || keys.has('ArrowLeft') || keys.has('KeyA')) ? 1 : 0,
+      r: (t.r || keys.has('ArrowRight') || keys.has('KeyD')) ? 1 : 0,
+      j: (t.j || keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW')) ? 1 : 0,
+    };
+    state.input = inp;
+    const s = inp.l + '' + inp.r + inp.j;
+    if (state.mode === 'online' && s !== state.sentInput) { state.sentInput = s; wsSend({ t: 'in', ...inp }); }
+    if (state.mode === 'local' && state.local) state.local.sim.setInput(state.myId, inp);
+  }
+  setInterval(() => { if (state.mode === 'online') wsSend({ t: 'in', ...state.input }); }, 1000);
+
+  // 防止 iOS 双指缩放、长按菜单
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------------- 喊话与菜单 ----------------
+  const emBox = $('emotes');
+  EMOTES.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { sendEmote(i); emBox.classList.add('hidden'); }; emBox.appendChild(b); });
+  $('btnEmote').onclick = () => emBox.classList.toggle('hidden');
+  function sendEmote(i) {
+    if (state.mode === 'online') wsSend({ t: 'emote', i });
+    else if (state.local) state.local.sim.emote(state.myId, i);
+  }
+  const menu = $('menu');
+  $('btnMenu').onclick = () => {
+    const host = state.mode === 'online' && state.room && state.room.host === state.myId;
+    $('mLobby').classList.toggle('hidden', !(host || state.mode === 'local'));
+    $('mLobby').textContent = state.mode === 'local' ? '选择关卡' : '返回房间';
+    $('mRestart').classList.toggle('hidden', !(host || state.mode === 'local'));
+    $('mFull').classList.toggle('hidden', !document.documentElement.requestFullscreen);
+    menu.classList.remove('hidden');
+  };
+  $('mResume').onclick = () => menu.classList.add('hidden');
+  $('mReset').onclick = () => {
+    menu.classList.add('hidden');
+    if (state.mode === 'local' && state.local) state.local.sim.requestRespawn(); else wsSend({ t: 'reset' });
+  };
+  $('mHelp').onclick = () => { menu.classList.add('hidden'); startTutorial(); };
+  $('mFull').onclick = async () => {
+    menu.classList.add('hidden');
+    try { await document.documentElement.requestFullscreen(); if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
+  };
+  $('mRestart').onclick = () => {
+    menu.classList.add('hidden');
+    if (state.mode === 'local') startLocal(state.local.sim.levelIdx); else wsSend({ t: 'start', lv: state.view ? state.view.lv : 0 });
+  };
+  $('mLobby').onclick = () => {
+    menu.classList.add('hidden');
+    if (state.mode === 'local') { state.mode = null; state.local = null; renderLocalSetup(); show('localSetup'); }
+    else wsSend({ t: 'lobby' });
+  };
+  $('mQuit').onclick = () => {
+    menu.classList.add('hidden');
+    if (state.mode === 'online') wsSend({ t: 'leave' });
+    state.mode = null; state.local = null; state.room = null; show('home');
+  };
+
+  // ---------------- 教学引导 ----------------
+  const TUT = [
+    { t: '移动', p: '在屏幕左半边按住，向左或向右拖动即可移动。手指不必离开屏幕，摇杆会跟随手指。', z: 'left' },
+    { t: '跳跃', p: '轻点屏幕右半边即可跳跃，按住更久会跳得更高。可以一边移动一边跳。', z: 'right' },
+    { t: '绳子', p: '所有人按加入顺序被绳子依次连接。一个人掉下去会拖累队友；站稳不动的人最能扛住绳子。', z: '' },
+    { t: '配合', p: '可以踩在队友头上再跳，先上去的人向前走能把队友拽上来。点击右上角“喊话”向队友发送提示。', z: '' },
+  ];
+  let tutI = 0;
+  function maybeTutorial() { if (!localStorage.getItem('ys_tut')) startTutorial(); }
+  function startTutorial() { tutI = 0; $('tutorial').classList.remove('hidden'); renderTut(); }
+  function renderTut() {
+    const s = TUT[tutI];
+    $('tutStep').textContent = `操作说明 ${tutI + 1} / ${TUT.length}`;
+    $('tutTitle').textContent = s.t; $('tutText').textContent = isTouch ? s.p : s.p + (tutI < 2 ? '（电脑：方向键或 A/D 移动，空格跳跃）' : '');
+    document.querySelector('.tut-zone.left').classList.toggle('show', s.z === 'left');
+    document.querySelector('.tut-zone.right').classList.toggle('show', s.z === 'right');
+    $('tutNext').textContent = tutI === TUT.length - 1 ? '开始' : '下一步';
+  }
+  const endTut = () => { $('tutorial').classList.add('hidden'); localStorage.setItem('ys_tut', '1'); };
+  $('tutNext').onclick = () => { if (++tutI >= TUT.length) endTut(); else renderTut(); };
+  $('tutSkip').onclick = endTut;
+
+  // ---------------- 视图状态 ----------------
+  function membersById() {
+    const m = {};
+    if (state.room) for (const p of state.room.players) m[p.id] = p;
+    return m;
+  }
+  function viewFromSim(sim) {
+    const g = {}; for (const ch in sim.gates) g[ch] = [sim.gates[ch].pressed ? 1 : 0, sim.gates[ch].count, sim.gates[ch].req];
+    return {
+      lv: sim.levelIdx, ph: sim.phase, pt: sim.phaseT, tm: sim.time, dn: sim.deaths,
+      players: sim.players.map(p => ({ id: p.id, x: p.x, y: p.y, face: p.face, gr: p.grounded, vx: p.vx, em: p.emote, look: p.look, name: p.name })),
+      key: sim.key ? [sim.key.x, sim.key.y, sim.key.carrier] : null, g, d: sim.doorOpen, f: sim.flags.map(f => f.on), pl: sim.plates.map(p => p.n),
+      dy: sim.dynStr(), tr: sim.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, d.fy] : null).filter(Boolean),
+      w: sim.wplat.map(w => [w.n, Math.min(w.lim, sim.players.length), w.down ? 1 : 0]), gp: sim.goal ? sim.goal.passed.size : 0,
+    };
+  }
+  const INTERP = 90; // 毫秒：插值延迟，平滑网络抖动
+  function viewFromSnaps() {
+    const S = state.snaps; if (!S.length) return null;
+    const t = performance.now() - INTERP;
+    let a = S[S.length - 1], b = a;
+    for (let i = S.length - 1; i > 0; i--) if (S[i - 1].rt <= t) { a = S[i - 1]; b = S[i]; break; }
+    const k = b === a ? 1 : Math.max(0, Math.min(1, (t - a.rt) / (b.rt - a.rt)));
+    const L = S[S.length - 1], mem = membersById();
+    const pa = {}; for (const p of a.p) pa[p[0]] = p;
+    const players = b.p.map(p => {
+      const q = (a.lv === b.lv && pa[p[0]]) || p;
+      const info = mem[p[0]] || {};
+      return { id: p[0], x: q[1] + (p[1] - q[1]) * k, y: q[2] + (p[2] - q[2]) * k, face: p[3], gr: p[4], vx: p[5], em: p[6] < 0 ? null : p[6], look: info.look || 0, name: info.name || '' };
+    });
+    let key = b.key;
+    if (a.key && b.key) key = [a.key[0] + (b.key[0] - a.key[0]) * k, a.key[1] + (b.key[1] - a.key[1]) * k, b.key[2]];
+    return { lv: L.lv, ph: L.ph, pt: L.pt, tm: L.tm, dn: L.dn, players, key, g: L.g, d: L.d, f: L.f, pl: L.pl, dy: L.dy, tr: L.tr, w: L.w, gp: L.gp };
+  }
+
+  // ---------------- 渲染 ----------------
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  R.setContext(ctx);
+  let W = 0, H = 0, DPR = 1, zoom = 1;
+  function resize() {
+    DPR = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    zoom = H / (9 * T);                       // 纵向约显示 9 格，手机上角色更清楚
+    if (W / zoom < 16 * T) zoom = W / (16 * T); // 窄屏时保证横向至少 16 格
+  }
+  addEventListener('resize', resize);
+
+  let toastT = 0;
+  function showToast(text, sub = '') { const b = $('banner'); b.innerHTML = `${sub ? `<span>${sub}</span>` : ''}<b>${text}</b>`; b.classList.remove('hidden'); toastT = performance.now() + 1800; }
+  const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function updateHud() {
+    const v = state.view; if (!v) return;
+    const L = LEVELS[v.lv];
+    $('hudLevel').innerHTML = `<span class="lvno">${v.lv + 1}</span>${L.name}<span class="sep"></span><span class="tm">${fmtT(v.tm)}</span>`;
+    $('hudStats').textContent = state.mode === 'online' ? `${state.ping} ms` : '';
+    $('hudStats').classList.toggle('hidden', state.mode !== 'online');
+  }
+
+  function centerCard(v) {
+    const el = $('center');
+    const host = state.mode === 'local' || (state.room && state.room.host === state.myId);
+    let html = '';
+    if (v.ph === 'clear') html = `<h3>${LEVELS[v.lv].name}</h3><p class="big">${fmtT(v.tm)}</p><p>重来 ${v.dn} 次</p>`;
+    else if (v.ph === 'done') html = `<h3>全部通关</h3><p>${LEVELS.length} 关全部完成</p>` + (host ? `<button class="btn primary" id="cDone">${state.mode === 'local' ? '选择关卡' : '返回房间'}</button>` : '<p>等待房主操作</p>');
+    if (el.dataset.html !== html) {
+      el.dataset.html = html; el.innerHTML = html; el.classList.toggle('hidden', !html);
+      const b = $('cDone'); if (b) b.onclick = () => $('mLobby').onclick();
+    }
+  }
+
+  // ---------------- 主循环 ----------------
+  let lastT = performance.now(), hudT = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    if (!$('game').classList.contains('active')) return;
+
+    let v = null;
+    if (state.demo) {
+      v = viewFromSim(state.local.sim);
+    } else if (state.mode === 'local' && state.local) {
+      const L = state.local; L.acc += dt;
+      const paused = !menu.classList.contains('hidden') || !$('tutorial').classList.contains('hidden');
+      while (!paused && L.acc >= C.DT) { L.sim.step(); L.acc -= C.DT; }
+      if (paused) L.acc = 0;
+      if (L.sim.events.length) { onEvents(L.sim.events); L.sim.events = []; }
+      v = viewFromSim(L.sim);
+    } else if (state.mode === 'online') v = viewFromSnaps();
+    if (!v) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, cv.width, cv.height); return; }
+    state.view = v;
+    const L = LEVELS[v.lv];
+    if (v.lv !== state.lastLv) { state.lastLv = v.lv; state.cam.init = false; showToast(L.name, `第 ${v.lv + 1} 关`); }
+    if (v.ph === 'dead' && !state.deadShown) { state.deadShown = true; }
+    if (v.ph !== 'dead') state.deadShown = false;
+    if (toastT && now > toastT) { $('banner').classList.add('hidden'); toastT = 0; }
+    if (now > hudT) { updateHud(); hudT = now + 250; }
+    centerCard(v);
+
+    // 相机：以自己为主，兼顾全队
+    const ps = v.players; if (!ps.length) return;
+    const me = state.demo ? null : (ps.find(p => p.id === state.myId) || ps[0]);
+    let ax = 0, ay = 0; for (const p of ps) { ax += p.x; ay += p.y; } ax /= ps.length; ay /= ps.length;
+    const vw = W / zoom, vh = H / zoom;
+    let tx = (me ? me.x * 0.6 + ax * 0.4 : ax) + C.PW / 2 - vw / 2, ty = (me ? me.y * 0.6 + ay * 0.4 : ay) - vh * 0.55;
+    tx = Math.max(0, Math.min(L.w * T - vw, tx)); ty = Math.max(Math.min(0, L.h * T - vh), Math.min(L.h * T - vh, ty));
+    if (L.w * T < vw) tx = (L.w * T - vw) / 2;
+    const cam = state.cam;
+    if (!cam.init) { cam.x = tx; cam.y = ty; cam.init = true; }
+    const k = 1 - Math.pow(0.0015, dt);
+    cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, cv.width, cv.height);
+    const s = zoom * DPR;
+    ctx.setTransform(s, 0, 0, s, -Math.round(cam.x * s), -Math.round(cam.y * s));
+    ctx.imageSmoothingEnabled = false;
+    R.opts.myId = state.myId; R.opts.mode = state.mode; R.opts.signSpin = state.signSpin || 0;
+    R.drawLevel(v, L, cam.x, cam.y, cam.x + vw, cam.y + vh);
+    if (v.key && v.key[0] > -500) R.drawKey(v.key[0], v.key[1], now / 1000);
+    R.drawPlayers(v, now);
+    if (v.ph === 'dead') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  }
+  requestAnimationFrame(frame);
+
+  // ---------------- 邀请链接自动加入 ----------------
+  const qRoom = new URLSearchParams(location.search).get('room');
+  if (qRoom && !STANDALONE) {
+    $('joinCode').value = qRoom;
+    if (nameInput.value.trim()) $('homeMsg').textContent = '';
+    $('homeMsg').style.color = '#6E6E73'; $('homeMsg').textContent = '已填入房间号，填写昵称后点“加入”';
+  }
+  // 刷新页面后自动回到原房间
+  if (state.token && !STANDALONE && !qRoom) { state.mode = 'online'; connect(() => {}); }
+
+  window.__game = state; // 调试用
+  // 演示录制：外部逐帧推进，由电脑角色操作
+  window.__demo = {
+    start(n, lv) {
+      state.localCount = n; startLocal(lv || 0); state.demo = true; state.myId = -1;
+      endTut(); $('switcher').classList.add('hidden');
+      state.bot = window.RopeBots.makeBots(state.local.sim, window.RopeBots.CFG[lv || 0] || {});
+    },
+    advance(frames) {
+      const sim = state.local.sim;
+      for (let i = 0; i < frames; i++) { state.bot(); sim.step(); if (sim.events.length) { onEvents(sim.events); state.demoEvents = (state.demoEvents || []).concat(sim.events); sim.events = []; } }
+      return { phase: sim.phase, time: sim.time, deaths: sim.deaths, level: sim.levelIdx };
+    },
+  };
+})();
