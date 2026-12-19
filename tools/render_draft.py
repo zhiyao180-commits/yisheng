@@ -56,6 +56,35 @@ for i,l in enumerate(L):
                 d.rectangle([X+6,Y-S,X+7,Y+S-1],fill=(142,142,147)); d.rectangle([X-1,Y-S-12,X+S,Y-S+1],fill=(255,255,255),outline=TXT); d.text((X+S//2,Y-S-5),'5',font=f_x,fill=(10,132,255),anchor='mm')
             elif c=='F':
                 d.rectangle([X+3,Y-S+2,X+4,Y+S-1],fill=TXT); d.polygon([(X+5,Y-S+2),(X+13,Y-S+6),(X+5,Y-S+10)],fill=FLAG)
+            elif c=='Z':
+                d.rectangle([X,Y,X+S-1,Y+3],fill=(120,120,128)); d.polygon([(X+1,Y+3),(X+S//2,Y+S-1),(X+S-2,Y+3)],fill=SPK)
+                for k in range(1,4): d.point((X+S//2,Y+S+k*4),fill=SPK)
+            elif c=='=':
+                d.rectangle([X,Y+3,X+S-1,Y+S-1],fill=(255,96,40)); d.line([X,Y+3,X+S-1,Y+3],fill=(255,190,60),width=2)
+            elif c=='~':
+                d.rectangle([X,Y+3,X+S-1,Y+S-1],fill=(40,150,255)); d.line([X,Y+3,X+S-1,Y+3],fill=(160,220,255),width=2)
+            elif c=='%':
+                d.rectangle([X,Y+3,X+S-1,Y+S-1],fill=(120,210,60)); d.line([X,Y+3,X+S-1,Y+3],fill=(200,250,120),width=2)
+            elif c=='!':
+                d.rectangle([X,Y,X+S-1,Y+S-1],fill=(255,255,255),outline=(60,60,60)); d.text((X+S//2,Y+S//2),'!',font=f_x,fill=(230,60,60),anchor='mm')
+            elif c=='1':
+                d.rectangle([X,Y,X+S-1,Y+S-1],fill=(255,200,0),outline=(200,140,0))
+            elif c=='2':
+                for k in range(0,S,4): d.line([X+k,Y,X+k+2,Y],fill=(170,100,255)); d.line([X+k,Y+S-1,X+k+2,Y+S-1],fill=(170,100,255)); d.line([X,Y+k,X,Y+k+2],fill=(170,100,255)); d.line([X+S-1,Y+k,X+S-1,Y+k+2],fill=(170,100,255))
+            elif c=='O':
+                d.rectangle([X,Y,X+S-1,Y+S-1],fill=(196,140,80),outline=(120,80,40)); d.line([X,Y,X+S-1,Y+S-1],fill=(120,80,40)); d.line([X+S-1,Y,X,Y+S-1],fill=(120,80,40))
+            elif c=='M':
+                d.rectangle([X-2,Y,X+S+1,Y+S+2],fill=(130,135,150),outline=(70,70,80)); d.rectangle([X+2,Y+5,X+4,Y+7],fill=(20,20,20)); d.rectangle([X+S-5,Y+5,X+S-3,Y+7],fill=(20,20,20))
+                d.line([X+S//2,Y+S+3,X+S//2,Y+S+14],fill=(130,135,150),width=1)
+            elif c.islower() and c in l['links'] and l['links'][c].get('mode')=='lever':
+                d.line([X+S//2,Y+S-1,X+S-3,Y+3],fill=(90,90,90),width=2); d.ellipse([X+S-6,Y,X+S-1,Y+5],fill=(255,59,48)); d.rectangle([X+2,Y+S-3,X+S-3,Y+S-1],fill=(90,90,90))
+            elif c.islower() and c in l['links'] and l['links'][c].get('elem'):
+                col=(255,96,40) if l['links'][c]['elem']=='fire' else (40,150,255)
+                d.rectangle([X+1,Y+S-4,X+S-2,Y+S-1],fill=col)
+            elif c.isupper() and c.lower() in l['links'] and (l['links'][c.lower()].get('elem') or l['links'][c.lower()].get('mode')=='lever'):
+                lk=l['links'][c.lower()]; col=(255,96,40) if lk.get('elem')=='fire' else (40,150,255) if lk.get('elem')=='ice' else (90,90,90)
+                if lk.get('mode')=='open': d.rectangle([X+3,Y,X+S-4,Y+S-1],fill=col)
+                else: d.rectangle([X,Y,X+S-1,Y+4],fill=col)
             elif c=='N':
                 d.rectangle([X,Y,X+S-1,Y+4],fill=(255,120,170)); 
                 for k in range(1,S,4): d.line([X+k,Y+5,X+k+2,Y+8],fill=(255,120,170))
@@ -77,6 +106,53 @@ for i,l in enumerate(L):
                     for k in range(0,S,6): d.line([X+3,Y+k,X+S-4,Y+k+3],fill=(99,99,102))
                 else:
                     d.rectangle([X,Y,X+S-1,Y+S-1],outline=PLATE,width=1)
+    RED=(255,45,85)
+    def tag(x,y,t,col=RED):
+        tw=int(d.textlength(t,font=f_x))+8; d.rectangle([x,y,x+tw,y+16],fill=col); d.text((x+4,y+8),t,font=f_x,fill=(255,255,255),anchor='lm')
+    def dash_rect(x0,y0,x1,y1,col):
+        for k in range(int(x0),int(x1),8): d.line([k,y0,min(k+4,x1),y0],fill=col,width=2); d.line([k,y1,min(k+4,x1),y1],fill=col,width=2)
+        for k in range(int(y0),int(y1),8): d.line([x0,k,x0,min(k+4,y1)],fill=col,width=2); d.line([x1,k,x1,min(k+4,y1)],fill=col,width=2)
+    def trig_mark(tx,ty):
+        X=tx*S+S//2; Y=ty*S; d.polygon([(X-5,Y-1),(X+5,Y-1),(X,Y-9)],fill=RED)
+    for c in l.get('collapses',[]):
+        dash_rect(c['x1']*S,c['y']*S-2,(c['x2']+1)*S,(c['y']+1)*S+1,RED); trig_mark(c['trig'],c['y'])
+    for c in l.get('crushes',[]):
+        x0,x1=c['x1']*S,(c['x2']+1)*S; y1=(c['y2']+1)*S
+        dash_rect(x0,y1,x1,y1+c['dy']*S,RED)
+        for k in range(x0+10,x1-4,24): d.line([k,y1+2,k,y1+c['dy']*S-4],fill=RED,width=2); d.polygon([(k-4,y1+c['dy']*S-8),(k+4,y1+c['dy']*S-8),(k,y1+c['dy']*S-2)],fill=RED)
+        trig_mark(c['trig'],14 if l['h']<30 else c['y2']+c['dy']+1)
+    for f in l.get('fakeflags',[]):
+        X,Y=f['x']*S,f['y']*S; d.rectangle([X+3,Y-S+2,X+4,Y+S-1],fill=TXT); d.polygon([(X+5,Y-S+2),(X+13,Y-S+6),(X+5,Y-S+10)],fill=FLAG)
+        d.line([X-1,Y-S-2,X+14,Y+2],fill=RED,width=2); d.line([X+14,Y-S-2,X-1,Y+2],fill=RED,width=2)
+    for f in l.get('fakegoals',[]):
+        X,Y=f['x']*S,f['y']*S
+        d.rectangle([X+6,Y-S,X+7,Y+S-1],fill=(142,142,147)); d.rectangle([X-1,Y-S-12,X+S,Y-S+1],fill=(255,255,255),outline=TXT); d.text((X+S//2,Y-S-5),'5',font=f_x,fill=(10,132,255),anchor='mm')
+        d.line([X+S//2,Y+S+2,X+S//2,Y+S+30],fill=RED,width=2); d.polygon([(X+S//2-5,Y+S+26),(X+S//2+5,Y+S+26),(X+S//2,Y+S+34)],fill=RED)
+        tag(X+S+4,Y-S-12,'假')
+    for pz in l.get('pistons',[]):
+        X,Y,ww,hh=pz['x']*S,pz['y']*S,pz['w']*S,pz['h']*S; X2,Y2=X+pz['dx']*S,Y+pz['dy']*S
+        dash_rect(min(X,X2),min(Y,Y2),max(X,X2)+ww,max(Y,Y2)+hh,(120,120,140))
+        d.rectangle([X,Y,X+ww-1,Y+hh-1],fill=(110,115,130),outline=(60,60,70))
+        d.line([X+ww//2,Y+hh//2,X2+ww//2,Y2+hh//2],fill=(60,60,70),width=1)
+    for ch in l.get('chasers',[]):
+        X=ch['x']*S; d.rectangle([X,0,X+8,h],fill=RED)
+        for k in range(0,h,10): d.polygon([(X+8,k),(X+16,k+5),(X+8,k+10)],fill=RED)
+        d.text((X+40,24),'→ 追刺 '+str(ch['speed'])+' 格/秒',font=f_s,fill=RED,anchor='lm'); trig_mark(ch['trig'],14)
+    for dp in l.get('drops',[]):
+        if dp['trig'].startswith('stand'): tag(dp['x1']*S,dp['y']*S+S+30,'站 '+dp['trig'][5:]+' 秒就掉')
+    for e in l.get('enemies',[]):
+        y0=e['y']*S; d.line([e['x1']*S,y0+S-2,(e['x2']+1)*S,y0+S-2],fill=(200,60,60),width=1)
+        cx=(e['x1']+e['x2']+1)*S//2; d.ellipse([cx-7,y0,cx+7,y0+S],fill=(170,90,50)); d.rectangle([cx-4,y0+4,cx-2,y0+6],fill=(255,255,255)); d.rectangle([cx+2,y0+4,cx+4,y0+6],fill=(255,255,255))
+        d.text((cx,y0-6),'◀ ▶',font=f_x,fill=(200,60,60),anchor='mm')
+    for fb in l.get('firebars',[]):
+        cx,cy=fb['x']*S+S//2,fb['y']*S+S//2; r=fb['len']*S
+        d.ellipse([cx-r,cy-r,cx+r,cy+r],outline=(255,140,0),width=1)
+        for k in range(fb['len']+1): d.ellipse([cx+k*S-4,cy-4,cx+k*S+4,cy+4],fill=(255,110,0))
+    for cn in l.get('cannons',[]):
+        X,Y=cn['x']*S,cn['y']*S; d.rectangle([X-2,Y,X+S+1,Y+S-1],fill=(40,40,48)); d.ellipse([X-10,Y+3,X-2,Y+S-3],fill=(40,40,48))
+        for k in range(1,4): d.ellipse([X-10-k*28,Y+4,X-4-k*28,Y+S-4],outline=(40,40,48))
+    if l.get('lava'):
+        yb=h-1; d.rectangle([0,yb-24,w,yb],fill=(255,96,40)); d.text((w//2,yb-36),'▲ 熔岩上涨 ▲',font=f_s,fill=(255,96,40),anchor='mm')
     VC=[(255,45,140),(0,150,255),(255,140,0),(40,180,90)]
     for vi,var in enumerate(l.get('variants',[])):
         xs=[c[0] for c in var['cells']]; ys=[c[1] for c in var['cells']]; col=VC[vi%len(VC)]
@@ -105,10 +181,10 @@ for i,l in enumerate(L):
         d.ellipse([X-9,Y-9,X+9,Y+9],fill=(255,255,255),outline=TXT)
         d.text((X,Y),str(j+1),font=f_x,fill=TXT,anchor='mm')
     blocks.append((l,im))
-H = sum(b[1].height + 70 + 26*((len(b[0]['signs'])+1)//2) + 40 for b in blocks) + 150
+H = sum(b[1].height + 110 + 26*((len(b[0]['signs'])+1)//2) + 40 for b in blocks) + 150
 canvas=Image.new('RGB',(W,H),(255,255,255)); d=ImageDraw.Draw(canvas)
 d.text((40,40),sys.argv[3] if len(sys.argv)>3 else '一绳到底 · 关卡地图',font=f_t,fill=TXT)
-leg=[('末人桥',(255,120,170)),('开关手专用开关/门',(0,190,200)),('全员压板',(150,90,255)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE)]
+leg=[('落刺',SPK),('红虚线=塌陷/压顶范围，红三角=触发点',(255,45,85)),('活塞(虚框=行程)',(110,115,130)),('开关砖 !',(255,255,255)),('黄砖',(255,200,0)),('紫砖',(170,100,255)),('箱子',(196,140,80)),('拉杆',(90,90,90)),('旋转火棍',(255,110,0)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE)]
 x=40; ly=95
 for name,col in leg:
     wdt=int(d.textlength(name,font=f_s))+52
@@ -119,9 +195,14 @@ for i,(l,im) in enumerate(blocks):
     no=l.get('_no',i+1)
     d.text((40,y),f"第 {no} 关  {l['name']}",font=f_t,fill=TXT)
     RN={'key':'持钥人','sw':'开关手'}
+
     sub=l['sub']+(('　身份：'+'、'.join(RN[r] for r in l['roles'])) if l.get('roles') else '')
     d.text((40+int(d.textlength(f'第 {no} 关  '+l['name'],font=f_t))+16,y+10),sub,font=f_s,fill=SUB)
-    y+=52; canvas.paste(im,(40,y)); y+=im.height+12
+    if l.get('core'):
+        y+=48; d.text((40,y),'核心玩法：'+l['core'],font=f_s,fill=(255,45,140))
+        y+=34
+    else: y+=52
+    canvas.paste(im,(40,y)); y+=im.height+12
     for j,sg in enumerate(l['signs']):
         col,row=j%2,j//2
         d.text((40+col*(W//2-20),y+row*26),f"{j+1}. {sg['text']}",font=f_s,fill=SUB)
