@@ -175,5 +175,20 @@
     }, [1, 7]),
     { name: '到终点', a: { to: 32.8 }, b: { to: 32 }, until: (s) => s.phase === 'clear', t: 8 },
   ], ['下半段：两人一口气跳过第 4 层碎砖', '下半段：B 跳上第 11 层', '上半段：B 跳上第 4 层']);
+  S['幻象'] = [
+    { name: '走过“实地”：A 一过去身后就塌，B 被拽上来', a: { to: 27.5, autoWall: true }, b: { to: 26.2, autoWall: true }, until: (s, A, B) => cx(B) > 23.5 && B.grounded && fy(B) <= 14.05, t: 10, cp: true },
+    { name: '跳过假存档旗的旗杆，到真存档旗', a: { to: 41, jumpAt: [30.3] }, b: { to: 39.8, jumpAt: [30.3] }, until: (s, A, B) => cx(B) > 39.4 && B.grounded, t: 8 },
+    { name: '两人贴紧冲过落刺区', a: { to: 46.6 }, b: { to: 46.0 }, until: (s, A, B) => near(A, 46.6, 0.3) && near(B, 46.0, 0.35), t: 6, cp: true },
+    { name: '冲！', a: { to: 64.6 }, b: { to: 64.0 }, until: (s, A, B) => cx(B) > 62 && B.grounded, t: 6 },
+    { name: '跳上坑中间的小台', a: { to: 69.6, jumpAt: [65.6] }, b: { to: 64.6 }, until: (s, A) => onIsland(A, 68, 71, 12), t: 6 },
+    { name: 'B 也跳上小台', a: { to: 70.4 }, b: { to: 69.2, jumpAt: [65.6] }, until: (s, A, B) => onIsland(B, 68, 71, 12), t: 6 },
+    { name: '跳过去', a: { to: 76, jumpAt: [70.6] }, b: { to: 75, jumpAt: [70.6] }, until: (s, A, B) => cx(B) > 73.5 && B.grounded && fy(B) <= 14.05, t: 8 },
+    { name: '走近会提前塌的地面（它先塌了）', a: { to: 78.8 }, b: { to: 77.4 }, until: (s) => s.ext.cols.some(c => c.trig === 78 && c.s >= 1), t: 6 },
+    { name: '退后助跑', a: { to: 76.6 }, b: { to: 75.4 }, until: (s, A) => near(A, 76.6, 0.3), t: 4 },
+    { name: '跳过塌掉的坑', a: { to: 86, jumpAt: [79.4] }, b: { to: 85, jumpAt: [79.4] }, until: (s, A, B) => cx(B) > 83.5 && B.grounded && fy(B) <= 14.05, t: 8 },
+    { name: '连跳两面假存档旗，到真存档旗', a: { to: 109, jumpAt: [93.3, 99.3] }, b: { to: 107.8, jumpAt: [93.3, 99.3] }, until: (s, A, B) => cx(B) > 107.4 && B.grounded, t: 10 },
+    { name: 'A 去碰终点……是假的，全队掉进下面', a: { to: 124.4 }, b: { to: 122 }, until: (s, A, B) => A.grounded && B.grounded && fy(A) > 26.5 && fy(B) > 26.5, t: 10, cp: true },
+    { name: '坑底是隧道：跳过三排地刺，到真终点', a: { to: 170, jumpAt: [134.2, 146.2, 158.2] }, b: { to: 169, jumpAt: [134.2, 146.2, 158.2] }, until: (s) => s.phase === 'clear', t: 14 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
