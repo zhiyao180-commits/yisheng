@@ -1,0 +1,68 @@
+// 第 14–23 关的两人通关脚本（A 是绳子第一个人，B 是第二个）
+(function (root) {
+  const SB = typeof require !== 'undefined' ? require('./script_bot.js') : root.ScriptBot;
+  const { cx, fy } = SB;
+  const near = (p, x, tol = 0.3) => Math.abs(cx(p) - x) < tol;
+  const still = (p) => p.grounded && Math.abs(p.vx) < 5;
+  const onIsland = (p, x1, x2, row) => p.grounded && cx(p) > x1 && cx(p) < x2 && Math.abs(fy(p) - row) < 0.06;
+  const both = (x1, x2, row) => (s, A, B) => onIsland(A, x1, x2, row) && onIsland(B, x1, x2, row);
+  // 叠罗汉翻墙：A 站墙根，B 踩头上墙，再把 A 拽上去
+  const climb = (wallX, baseRow, topRow, aStand, past) => [
+    { name: 'B 踩 A 的头', a: { to: aStand }, b: { to: aStand, jumpAt: [aStand - 1] }, until: (s, A, B) => B.stand === A.id || (B.grounded && fy(B) < baseRow - 0.8), t: 4 },
+    { name: 'B 翻上墙', a: { to: aStand }, b: { to: wallX + 1.5, jump: true }, until: (s, A, B) => B.grounded && fy(B) <= topRow + 0.05 && cx(B) > wallX + 0.3, t: 4 },
+    { name: 'B 往前走，把 A 拽上墙', a: { to: wallX + 1, autoWall: true }, b: { to: past }, until: (s, A) => A.grounded && fy(A) <= topRow + 0.05 && cx(A) > wallX + 0.3, t: 6 },
+  ];
+  const S = {};
+  S['身后塌陷'] = [
+    { name: '出发：身后的地开始塌，一路跳过碎砖', a: { to: 51, jumpAt: [16.5, 25.5, 33.4, 38.5] }, b: { to: 49.6, jumpAt: [16.5, 25.5, 33.4, 38.5] }, until: (s, A, B) => cx(B) > 49 && B.grounded, t: 14, cp: true },
+    { name: '矮走廊里不跳，出来后跳过假存档旗', a: { to: 67.5, jumpAt: [59.4] }, b: { to: 66.3, jumpAt: [59.4] }, until: (s, A, B) => cx(B) > 66 && B.grounded && fy(B) < 14.05, t: 8 },
+    { name: '第二段塌陷开始，跳碎砖台阶', a: { to: 99.3, jumpAt: [70.5, 75.5, 80.5, 85.6, 90.5] }, b: { to: 97.8, jumpAt: [70.5, 75.5, 80.5, 85.6, 90.5] }, until: (s, A, B) => near(A, 99.3, 0.25) && still(A) && cx(B) > 96.5 && B.grounded, t: 14, cp: true },
+    ...climb(100, 14, 11, 99.3, 104.4),
+    { name: '冲过塌桥：A 先下桥，B 掉下去被拽上来', a: { to: 125, autoWall: true }, b: { to: 124, autoWall: true }, until: (s, A, B) => cx(B) > 122 && B.grounded && fy(B) < 14.05, t: 10 },
+    { name: '跳过假终点的旗杆', a: { to: 148, jumpAt: [131.6] }, b: { to: 146.6, jumpAt: [131.6] }, until: (s, A, B) => cx(B) > 145 && B.grounded, t: 10 },
+    { name: '跳过最后三块碎砖，到终点', a: { to: 174, jumpAt: [150.5, 156.5, 162.5] }, b: { to: 174, jumpAt: [150.5, 156.5, 162.5] }, until: (s) => s.phase === 'clear', t: 12 },
+  ];
+  S['双轨'] = (() => {
+    const st = [
+      { name: 'A 上台阶到上轨，B 走到下轨起点', a: { to: 19.3, jumpAt: [9.6, 12.4] }, b: { to: 18.6 }, until: (s, A, B) => onIsland(A, 14, 20, 11) && near(A, 19.3, 0.3) && onIsland(B, 17, 20, 14), t: 8, cp: true },
+    ];
+    for (let k = 0; k < 20; k++) {
+      const x = 20 + 4 * k, want = k % 2 ? 0 : 1;   // A 顶完开关后应处的状态
+      st.push({ name: `第 ${k + 1} 格：B 走下轨段`, a: { to: x + 0.5 }, b: { to: x + 2.5 }, until: (s, A, B) => onIsland(B, x + 2, x + 4, 14) && near(B, x + 2.5, 0.35) && onIsland(A, x - 1, x + 2, 11), t: 6 });
+      st.push({ name: `第 ${k + 1} 格：A 顶开关`, a: (s) => s.ext.onoff !== want ? { to: x + 0.5, jump: true } : { to: x + 0.5 }, b: { to: x + 2.5 }, until: (s, A) => s.ext.onoff === want && A.grounded, t: 4 });
+      st.push({ name: `第 ${k + 1} 格：A 走上轨段`, a: { to: x + 4.5 }, b: { to: x + 2.5 }, until: (s, A) => onIsland(A, x + 4, x + 6, 11) && near(A, x + 4.5, 0.35), t: 6 });
+    }
+    st.push({ name: 'A 再顶一次开关，让 B 头顶的上轨段消失', a: (s) => s.ext.onoff !== 1 ? { to: 100.5, jump: true } : { to: 100.5 }, b: { to: 99 }, until: (s, A) => s.ext.onoff === 1 && A.grounded, t: 4 });
+    st.push({ name: 'A 往前走，把 B 拉上墙', a: { to: 110 }, b: { to: 105, autoWall: true }, until: (s, A, B) => B.grounded && fy(B) <= 11.05 && cx(B) > 100.3, t: 10 });
+    st.push({ name: '到终点', a: { to: 128 }, b: { to: 127 }, until: (s) => s.phase === 'clear', t: 10 });
+    return st;
+  })();
+  S['三口井'] = [
+    { name: 'A 站在碎砖外当绳桩，B 下第一口井拿钥匙', a: { to: 18.3 }, b: { to: 21.5 }, until: (s, A, B) => s.key && s.key.carrier === B.id, t: 12, cp: true },
+    { name: 'A 往回拉，B 爬出井', a: { to: 12 }, b: { to: 17, autoWall: true }, until: (s, A, B) => fy(B) <= 10.05 && cx(B) < 19 && B.grounded, t: 8 },
+    { name: '等井口碎砖长回来，退后助跑', a: { to: 13 }, b: { to: 11.5 }, until: (s, A, B, t) => t > 3.8, t: 5 },
+    { name: '一起跳过第一口井，开门', a: { to: 46, jumpAt: [19.3] }, b: { to: 44.6, jumpAt: [19.3] }, until: (s, A, B) => s.doorOpen && cx(B) > 44, t: 12 },
+    { name: 'A 停在石板外，B 下第二口井（石板开始压）', a: { to: 48.5 }, b: { to: 50.6 }, until: (s, A, B) => s.ext.keys.some(k => k.hx < 60 * 32 && k.carrier === B.id), t: 12, cp: true },
+    { name: '等石板升回去', a: { to: 48.5 }, b: { to: 50.6 }, until: (s) => { const c = s.ext.solids.find(o => o.kind === 'crush'); return c.s === 3 && c.y + c.h < 8.5 * 32; }, t: 14 },
+    { name: 'A 往左拉，B 爬出井', a: { to: 44 }, b: { to: 47, autoWall: true }, until: (s, A, B) => fy(B) <= 10.05 && cx(B) < 49.5 && B.grounded, t: 8 },
+    { name: '退后助跑，一起跳过第二口井', a: { to: 58, jumpAt: [49.4] }, b: { to: 56.6, jumpAt: [49.4] }, until: (s, A, B) => cx(B) > 55 && B.grounded && fy(B) <= 10.05, t: 10 },
+    { name: '开第二把锁', a: { to: 72 }, b: { to: 70 }, until: (s, A, B) => s.ext.locks[0].open && cx(B) > 67, t: 10 },
+    { name: 'B 退后，A 走到前面', a: { to: 79.3 }, b: { to: 77.5 }, until: (s, A, B) => near(A, 79.3, 0.3) && cx(B) < 78.2, t: 8 },
+    { name: 'A 跳过弹出尖刺和第三口井，站到刺和井之间', a: { to: 87.6, jumpAt: [80.3, 83.6] }, b: { to: 82.6, jumpAt: [80.3] }, until: (s, A, B) => A.grounded && near(A, 87.6, 0.3) && fy(A) <= 10.05 && B.grounded && cx(B) > 81.8, t: 10, cp: true },
+    { name: 'B 下第三口井拿钥匙', a: { to: 87.6 }, b: { to: 85 }, until: (s, A, B) => s.ext.keys.some(k => k.hx > 80 * 32 && k.carrier === B.id), t: 8 },
+    { name: 'A 越过尖刺往右拉，B 爬出井停在刺前', a: { to: 94 }, b: { to: 88.8, autoWall: true }, until: (s, A, B) => B.grounded && fy(B) <= 10.05 && cx(B) > 87.5, t: 10 },
+    { name: '一起往前走', a: { to: 95 }, b: { to: 93 }, until: (s, A, B) => cx(B) > 90.5 && B.grounded && fy(B) <= 10.05, t: 8 },
+    { name: '开第三把锁，到存档旗', a: { to: 109 }, b: { to: 108 }, until: (s, A, B) => s.ext.locks[1].open && cx(B) > 107, t: 10 },
+    { name: '跑过碎砖桥（后面的人掉下去就被拽上来）', a: { to: 133.6, autoWall: true }, b: { to: 134.3, autoWall: true }, until: (s, A, B) => A.grounded && B.grounded && fy(A) <= 10.05 && fy(B) <= 10.05 && cx(A) > 130.5 && cx(B) > 130.5, t: 12, cp: true },
+    { name: 'A 站到台子下', a: { to: 134.3 }, b: { to: 132.6 }, until: (s, A, B) => near(A, 134.3, 0.25) && still(A) && near(B, 132.6, 0.4), t: 6 },
+    ...climb(135, 10, 7, 134.3, 139.4),
+    { name: '下台子，B 去碰终点……是假的', a: { to: 143.4 }, b: { to: 147.4 }, until: (s) => s.ext.cols.some(c => c.sign && c.s === 2), t: 10 },
+    { name: 'A 拉住，把 B 拽回来', a: { to: 141 }, b: { to: 144, autoWall: true }, until: (s, A, B) => fy(B) <= 10.05 && cx(B) < 145.6 && B.grounded, t: 8 },
+    { name: '退后助跑', a: { to: 140.6 }, b: { to: 142.2 }, until: (s, A, B) => near(B, 142.2, 0.3) && near(A, 140.6, 0.4), t: 5 },
+    { name: '一起跳过塌掉的坑', a: { to: 153, jumpAt: [145.4] }, b: { to: 154, jumpAt: [145.4] }, until: (s, A, B) => cx(A) > 150 && A.grounded && fy(A) <= 10.05, t: 8 },
+    { name: 'A 站到第二个台子下', a: { to: 159.3 }, b: { to: 158 }, until: (s, A, B) => near(A, 159.3, 0.25) && still(A) && cx(B) > 156.5, t: 8 },
+    ...climb(160, 10, 7, 159.3, 164.4),
+    { name: '到终点', a: { to: 173 }, b: { to: 173 }, until: (s) => s.phase === 'clear', t: 10 },
+  ];
+  if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
+})(this);

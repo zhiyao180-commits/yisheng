@@ -383,6 +383,7 @@
 
       // 5. 压板与闸门
       for (const ch in this.gates) this.gates[ch].count = 0;
+      const who = {};   // 同一个字母的几块压板：每个人、每个箱子只算一次（跨在两块上不重复算）
       for (const pl of this.plates) {
         pl.n = 0;
         const px0 = pl.x * C.T, px1 = px0 + C.T, py = (pl.y + 1) * C.T;
@@ -394,18 +395,25 @@
             if (Math.abs(q.y + C.PH - py) < 1.5) { ok = q.x + C.PW > px0 + 3 && q.x < px1 - 3; break; }
             const qq = q; q = ps.find(o => o !== qq && Math.abs(qq.y + C.PH - o.y) < 1.5 && qq.x + C.PW > o.x + 2 && qq.x < o.x + C.PW - 2);
           }
-          if (ok) pl.n++;
+          if (ok) { pl.n++; (who[pl.ch] = who[pl.ch] || new Set()).add(p.id); }
         }
-        if (this.ext) pl.n += this.boxesOnPlate(pl);
-        if (this.gates[pl.ch]) this.gates[pl.ch].count += pl.n;
+        if (this.ext) { const bs = this.boxesOnPlate(pl, true); pl.n += bs.length; for (const b of bs) (who[pl.ch] = who[pl.ch] || new Set()).add(b); }
       }
+      for (const ch in who) if (this.gates[ch]) this.gates[ch].count = who[ch].size;
       for (const ch in this.gates) {
         const g = this.gates[ch], link = this.L.links[ch];
         if (link.mode === 'lever') continue;
-        g.req = required(link.req, ps.length);
         const was = g.pressed;
-        if (g.count >= g.req) { g.pressed = true; g.timer = link.hold || 0; }
-        else if (g.pressed) { g.timer -= dt; if (g.timer <= 0) g.pressed = false; }
+        if (link.mode === 'exact') {                       // 天平：人数正好才开
+          const n = Math.min(6, Math.max(2, ps.length)); g.req = link.reqN[n] != null ? link.reqN[n] : link.reqN[String(n)];
+          g.pressed = g.count === g.req;
+        } else if (link.mode === 'latch') {                // 踩一下就一直开着
+          g.req = 1; if (g.count >= 1) g.latched = true; g.pressed = !!g.latched;
+        } else {
+          g.req = required(link.req, ps.length);
+          if (g.count >= g.req) { g.pressed = true; g.timer = link.hold || 0; }
+          else if (g.pressed) { g.timer -= dt; if (g.timer <= 0) g.pressed = false; }
+        }
         if (was !== g.pressed) {
           this.events.push({ e: g.pressed ? 'gateOn' : 'gateOff', ch });
           for (const p of ps) this.unstick(p);
@@ -573,11 +581,16 @@
   const EXT = {
     extLoad(L) {
       const has = (k) => L[k] && (Array.isArray(L[k]) ? L[k].length : true);
-      const uses = ['variants', 'drops', 'collapses', 'fakeflags', 'fakegoals', 'pistons', 'crushes', 'chasers', 'cages', 'balls', 'pillars', 'firebars', 'lava'].some(has)
-        || this.grid.some(r => /[!12Ol]/.test(r)) || (this.grid.join('').split('K').length > 2);
+      const uses = ['variants', 'drops', 'collapses', 'fakeflags', 'fakegoals', 'pistons', 'crushes', 'chasers', 'cages', 'balls', 'pillars', 'firebars', 'lava', 'sweeps'].some(has)
+        || this.grid.some(r => /[!12Olu]/.test(r)) || (this.grid.join('').split('K').length > 2)
+        || Object.values(L.links || {}).some(k => k.mode === 'exact' || k.mode === 'latch');
       if (!uses) { this.ext = null; return; }
       const T = C.T, n = Math.max(2, this.players.length), G = this.grid;
-      const X = this.ext = { onoff: 0, cool: 0, solids: [], boxes: [], drops: [], cols: [], colAt: {}, keys: [], locks: [], lockAt: {}, levers: [], cages: [], pillars: [], fakeflags: [], balls: [], firebars: [], chasers: [], lava: null, n };
+      const X = this.ext = { onoff: 0, cool: 0, solids: [], boxes: [], drops: [], cols: [], colAt: {}, keys: [], locks: [], lockAt: {}, levers: [], cages: [], pillars: [], fakeflags: [], balls: [], firebars: [], chasers: [], lava: null, n, sweeps: [], us: [], uAt: {} };
+      // 身后塌陷：有人越过 trig 后，从 trig 左边 10 格起，地面一列一列往右塌
+      X.sweeps = (L.sweeps || []).map(s => ({ trig: s.trig * T, y: s.y, x0: Math.max(0, s.trig - (s.back || 10)) * T, sp: Math.max(2.4, s.speed - 0.25 * (n - 2)) * T, front: -1e9, on: false, done: false }));
+      // 一次性地砖：全队都踩过（或第一次踩上后过了 6 秒），并且上面没人时就碎
+      for (let y = 0; y < G.length; y++) for (let x = 0; x < G[y].length; x++) if (G[y][x] === 'u') { X.uAt[y * L.w + x] = X.us.length; X.us.push({ x, y, ids: new Set(), t0: -1, gone: false }); }
       // 落刺
       for (const d of L.drops || []) {
         let wait = 0.3, mode = 'pass';
@@ -640,6 +653,9 @@
       for (const c of X.chasers) { c.on = false; c.x = -1e9; }
       if (X.lava) { X.lava.y = Math.min(this.L.h * T, this.cp.y + C.PH + 7 * T); X.lava.surge = 0; }
       const cpx = this.cp.x;
+      for (const s of X.sweeps) { s.on = false; s.front = -1e9; s.done = !first && s.trig <= cpx; }
+      for (const u of X.us) if (first || u.x * T > cpx) { u.gone = false; u.ids.clear(); u.t0 = -1; }
+      for (const pl of this.plates) { const lk = this.L.links[pl.ch]; if (lk && lk.mode === 'latch' && (first || pl.x * T > cpx)) { this.gates[pl.ch].latched = false; this.gates[pl.ch].pressed = false; } }
       // 箱子、吊篮、钥匙：还在存档点前方的才复位，已经用过的留在原处
       for (const b of X.boxes) if (first || b.x0 > cpx) { b.x = b.x0; b.y = b.y0; b.vx = 0; b.vy = 0; }
       const vert = this.L.h > this.L.w;   // 竖版关卡按高度判断“在存档点前方”
@@ -652,6 +668,8 @@
 
     extSolid(c, tx, ty) {
       const X = this.ext, k = ty * this.L.w + tx;
+      for (const s of X.sweeps) if (s.on && (tx + 1) * C.T <= s.front && ty >= s.y - 2 && c !== '.') return false;
+      if (c === 'u') return !X.us[X.uAt[k]].gone;
       if (X.lockAt[k] != null) return !X.locks[X.lockAt[k]].open;
       if (c === '!') return true;
       if (c === '1') return X.onoff === 0;
@@ -765,6 +783,18 @@
 
     extPost(ps, dt) {
       const X = this.ext, T = C.T, L = this.L;
+      for (const s of X.sweeps) {
+        if (!s.on && !s.done && ps.some(p => p.x + C.PW / 2 > s.trig)) { s.on = true; s.front = s.x0; this.events.push({ e: 'collapse' }); }
+        if (s.on) { const f0 = s.front; s.front += s.sp * dt; if (Math.floor(f0 / T) !== Math.floor(s.front / T)) for (const p of ps) this.unstick(p); }
+      }
+      for (const u of X.us) {
+        if (u.gone) continue;
+        const top = u.y * T, x0 = u.x * T, x1 = x0 + T;
+        let on = false;
+        for (const p of ps) if (p.grounded && Math.abs(p.y + C.PH - top) < 1.5 && p.x + C.PW > x0 + 1 && p.x < x1 - 1) { on = true; u.ids.add(p.id); }
+        if (on && u.t0 < 0) u.t0 = this.time;
+        if (!on && u.ids.size && (u.ids.size >= ps.length || this.time - u.t0 > 6)) { u.gone = true; this.events.push({ e: 'crumble' }); }
+      }
       // 落刺
       for (const d of X.drops) {
         const x0 = d.x1 * T, x1 = (d.x2 + 1) * T;
@@ -789,6 +819,7 @@
         if (c.s === 0) {
           let go = false;
           if (c.sign) go = ps.some(p => overlap(p.x, p.y, C.PW, C.PH, c.sign.x * T, (c.sign.y - 1) * T, T, T * 2));
+          else if (typeof c.trig === 'string') { const g = this.gates[c.trig]; go = !!g && g.count > g.req; }   // 天平超重
           else if (c.trig != null) go = ps.some(p => p.x + C.PW / 2 > c.trig * T + T / 2);
           if (go) { c.s = 1; c.t = 0.12; this.events.push({ e: 'collapse' }); }
         } else if (c.s === 1) { c.t -= dt; if (c.t <= 0) { c.s = 2; for (const p of ps) this.unstick(p); } }
@@ -846,12 +877,12 @@
       return false;
     },
 
-    boxesOnPlate(pl) {
-      const link = this.L.links[pl.ch]; if (!link || link.mode === 'lever') return 0;
+    boxesOnPlate(pl, list) {
+      const link = this.L.links[pl.ch]; if (!link || link.mode === 'lever') return list ? [] : 0;
       const px0 = pl.x * C.T, px1 = px0 + C.T, py = (pl.y + 1) * C.T;
-      let n = 0;
-      for (const b of this.ext.boxes) if (Math.abs(b.y + b.h - py) < 2 && b.x + b.w > px0 + 4 && b.x < px1 - 4) n++;
-      return n;
+      const r = [];
+      for (const b of this.ext.boxes) if (Math.abs(b.y + b.h - py) < 2 && b.x + b.w > px0 + 4 && b.x < px1 - 4) r.push(b);
+      return list ? r : r.length;
     },
 
     extView() {
@@ -866,6 +897,7 @@
         pi: X.pillars.map(m => [Math.round(m.x), Math.round(m.y), m.ph]),
         ch: X.chasers.map(c => c.on ? Math.round(c.x) : null), lv: X.lava ? Math.round(X.lava.y) : null,
         ff: X.fakeflags.map(f => f.used ? 1 : 0), t: +this.time.toFixed(2),
+        sw: X.sweeps.map(s => s.on ? Math.round(s.front) : null), ug: X.us.map(u => u.gone ? 2 : u.ids.size ? 1 : 0).join(''),
       };
     },
   };

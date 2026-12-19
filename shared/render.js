@@ -170,8 +170,25 @@
     const isG = (x, y) => { if (x < 0 || x >= L.w || y < 0 || y >= L.h) return false; const c = L.grid[y][x]; return c === '#' || c === 'X' || c === 'Y'; };
     const tx0 = Math.max(0, Math.floor(x0 / T)), tx1 = Math.min(L.w - 1, Math.floor(x1 / T));
     const ty0 = Math.max(0, Math.floor(y0 / T)), ty1 = Math.min(L.h - 1, Math.floor(y1 / T));
+    // 身后塌陷：塌掉的列不画，塌陷前沿撒碎块
+    const SW = XS && XS.sw ? XS.sw.map((f, i) => f == null ? null : { f, y: L.sweeps[i].y }) .filter(Boolean) : [];
+    for (const s of SW) {
+      const k = 'sw' + Math.floor(s.f / T);
+      if (!fx.c[k]) { fx.c[k] = 1; for (let i = 0; i < 10; i++) parts.push({ x: s.f - Math.random() * T, y: s.y * T + Math.random() * T * 3, vx: (Math.random() - 0.5) * 60, vy: -40 - Math.random() * 80, life: 0.9, t: 0, c: '156,118,86', s: 6, gr: 700 }); }
+    }
+    const UA = L._uAt || (L._uAt = (() => { const m = {}; let i = 0; for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.grid[y][x] === 'u') m[y * L.w + x] = i++; return m; })());
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const c = L.grid[ty][tx], X = tx * T, Y = ty * T;
+      if (SW.length && c !== '.' && SW.some(s => (tx + 1) * T <= s.f && ty >= s.y - 2)) continue;
+      if (c === 'u') {
+        const st = XS && XS.ug ? +XS.ug[UA[ty * L.w + tx]] : 0, k = 'u' + ty * L.w + tx;
+        if (st === 2) { if (!fx.c[k]) { fx.c[k] = 1; for (let i = 0; i < 6; i++) parts.push({ x: X + Math.random() * T, y: Y + Math.random() * 10, vx: (Math.random() - 0.5) * 80, vy: -50 - Math.random() * 60, life: 0.7, t: 0, c: '255,140,60', s: 5, gr: 600 }); } continue; }
+        fx.c[k] = 0;
+        g.fillStyle = '#FFF4E8'; g.fillRect(X + 1, Y + 1, T - 2, T - 2);
+        g.strokeStyle = '#FF8A3D'; g.lineWidth = 3; g.strokeRect(X + 2.5, Y + 2.5, T - 5, T - 5);
+        if (st === 1) { g.strokeStyle = '#C0581A'; g.lineWidth = 2; g.beginPath(); g.moveTo(X + 7, Y + 6); g.lineTo(X + 15, Y + 15); g.lineTo(X + 11, Y + 26); g.moveTo(X + 15, Y + 15); g.lineTo(X + 25, Y + 19); g.stroke(); }
+        continue;
+      }
       const meta = metaOf(L);
       const ds = meta.dynIdx[ty * L.w + tx] != null && v.dy ? +v.dy[meta.dynIdx[ty * L.w + tx]] : 0;
       if (c === 'X' && ds === 1) {
@@ -298,11 +315,19 @@
     const sim0 = L._plates || (L._plates = platesOf(L));
     sim0.forEach((pl, i) => {
       const X = pl.x * T, Y = pl.y * T, gs = v.g[pl.ch] || [0, 0, 1], n = v.pl ? v.pl[i] : 0;
-      g.fillStyle = gs[0] ? '#34C759' : COL.plate; g.fillRect(X + 2, Y + T - (n ? 4 : 7), T - 4, n ? 4 : 7);
-      const need = gs[2] || 1;
-      for (let k = 0; k < need; k++) {
-        g.beginPath(); g.arc(X + T / 2 + (k - (need - 1) / 2) * 8, Y + T - 13, 2.5, 0, Math.PI * 2);
-        g.fillStyle = gs[0] ? '#34C759' : 'rgba(28,28,30,.5)'; g.fill();
+      const lk = L.links[pl.ch] || {}, exact = lk.mode === 'exact', over = exact && gs[1] > gs[2];
+      g.fillStyle = over ? '#FF3B30' : gs[0] ? '#34C759' : exact ? '#30B0C7' : COL.plate; g.fillRect(X + 2, Y + T - (n ? 4 : 7), T - 4, n ? 4 : 7);
+      if (lk.mode === 'latch') {                         // 踩一下就开：画一个小锁扣
+        g.strokeStyle = gs[0] ? '#34C759' : 'rgba(28,28,30,.55)'; g.lineWidth = 2; g.beginPath(); g.arc(X + T / 2, Y + T - 15, 4, Math.PI, 0); g.stroke();
+      } else if (exact) {                                // 天平：直接写“现在/要求”
+        g.font = '700 11px -apple-system, "PingFang SC", sans-serif'; g.textAlign = 'center';
+        g.fillStyle = over ? '#FF3B30' : gs[0] ? '#34C759' : 'rgba(28,28,30,.7)'; g.fillText(gs[1] + '/' + gs[2], X + T / 2, Y + T - 10);
+      } else {
+        const need = gs[2] || 1;
+        for (let k = 0; k < need; k++) {
+          g.beginPath(); g.arc(X + T / 2 + (k - (need - 1) / 2) * 8, Y + T - 13, 2.5, 0, Math.PI * 2);
+          g.fillStyle = gs[0] ? '#34C759' : 'rgba(28,28,30,.5)'; g.fill();
+        }
       }
     });
     // 存档旗
