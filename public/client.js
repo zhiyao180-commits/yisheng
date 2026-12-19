@@ -569,6 +569,7 @@
     R.drawLevel(v, L, cam.x, cam.y, cam.x + vw, cam.y + vh);
     if (v.key && v.key[0] > -500) R.drawKey(v.key[0], v.key[1], now / 1000);
     R.drawPlayers(v, now);
+    R.drawDark(v, L, cam.x, cam.y, cam.x + vw, cam.y + vh);
     if (v.ph === 'dead') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(0, 0, cv.width, cv.height); }
   }
   requestAnimationFrame(frame);

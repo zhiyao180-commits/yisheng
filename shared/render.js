@@ -505,6 +505,36 @@
   function confetti(x, y, n) { for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - 0.5) * 260, vy: -120 - Math.random() * 200, life: 1 + Math.random() * 0.6, t: 0, hex: CONF[i % CONF.length], s: 5, gr: 420 }); }
   function spark(x, y, hex, n) { for (let i = 0; i < n; i++) { const a = Math.PI * 2 * i / n; parts.push({ x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110 - 40, life: 0.35, t: 0, hex, s: 3, gr: 200 }); } }
   function poof(x, y) { for (let i = 0; i < 14; i++) { const a = Math.PI * 2 * i / 14; parts.push({ x, y, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, life: 0.45, t: 0, hex: '#FFFFFF', s: 5, gr: 0 }); } }
+  // 熄灯关：整屏盖一层黑，每个人身边、火棍、存档旗、终点各挖出一圈光（低分辨率蒙版，边缘自然发虚）
+  let dk = null;
+  function drawDark(v, L, x0, y0, x1, y1) {
+    if (!L.dark) return;
+    const Q = 4, w = Math.ceil((x1 - x0) / Q) + 2, h = Math.ceil((y1 - y0) / Q) + 2;
+    if (!dk) dk = env.createCanvas(w, h);
+    if (dk.width !== w || dk.height !== h) { dk.width = w; dk.height = h; }
+    const m = dk.getContext('2d'), t = env.now() / 1000;
+    m.globalCompositeOperation = 'source-over'; m.clearRect(0, 0, w, h);
+    m.fillStyle = 'rgba(4,4,14,0.97)'; m.fillRect(0, 0, w, h);
+    m.globalCompositeOperation = 'destination-out';
+    const hole = (cx, cy, r) => {
+      const X = (cx - x0) / Q, Y = (cy - y0) / Q, Rr = r / Q;
+      if (X < -Rr || Y < -Rr || X > w + Rr || Y > h + Rr) return;
+      const gr = m.createRadialGradient(X, Y, Rr * 0.45, X, Y, Rr);
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      m.fillStyle = gr; m.beginPath(); m.arc(X, Y, Rr, 0, Math.PI * 2); m.fill();
+    };
+    const r = (L.dark.r || 3.5) * T;
+    for (const p of v.players) hole(p.x + C.PW / 2, p.y + C.PH / 2, r);
+    if (!L._lights) {
+      L._lights = [];
+      L.grid.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === 'F' || row[x] === 'G') L._lights.push([x * T + T / 2, y * T + T / 2, row[x] === 'G' ? 2.2 : 1.4]); });
+      for (const f of L.firebars || []) L._lights.push([f.x * T + T / 2, f.y * T + T / 2, f.len * 0.6 + 1.2, 1]);
+    }
+    for (const [lx, ly, lr, fl] of L._lights) hole(lx, ly, lr * T * (fl ? 0.93 + 0.07 * Math.sin(t * 9 + lx) : 1));
+    const g = ctx, sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true;
+    g.drawImage(dk, x0, y0, w * Q, h * Q); g.imageSmoothingEnabled = sm;
+  }
+
   function drawParticles(dt) {
     const g = ctx;
     for (let i = parts.length - 1; i >= 0; i--) {
@@ -577,7 +607,7 @@
     return {
       LOOKS, EMOTES, COL, sprite, avatar, metaOf, opts,
       setContext(c) { ctx = c; },
-      drawLevel, drawKey, drawPlayers, drawRock, drawBackground, themeOf, poof, confetti,
+      drawLevel, drawKey, drawPlayers, drawRock, drawBackground, drawDark, themeOf, poof, confetti,
       resetFx() { fx.h = {}; fx.c = {}; fx.f = {}; fx.goal = 0; fx.fReady = false; parts.length = 0; },
     };
   }
