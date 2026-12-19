@@ -271,8 +271,10 @@
       if (on && !fx.f[id]) { fx.f[id] = env.now(); if (fx.fReady) confetti(X + 16, Y - 28, 18); }
       if (!on) delete fx.f[id];
       if (X < x0 - T || X > x1 + T) continue;
-      const e = on ? Math.min(1, (env.now() - fx.f[id]) / 450) : 0, ease = 1 - Math.pow(1 - e, 3);
-      const top = Y - 46, fy = Y - 12 - (34 * ease);
+      // 升旗：0.7 秒从杆底升到杆顶，到顶时轻轻回弹一下
+      const e = on ? Math.min(1, (env.now() - fx.f[id]) / 700) : 0;
+      const ease = e < 1 ? 1 - Math.pow(1 - e, 3) + Math.sin(e * Math.PI) * 0.06 : 1;
+      const top = Y - 46, low = Y + T - 16, fy = low - (low - (top + 2)) * ease;
       g.fillStyle = '#FFFFFF'; g.fillRect(X + 9, top, 3, Y + T - top);
       g.fillStyle = on ? TH.acc : '#FFFFFF'; g.beginPath(); g.arc(X + 10.5, top, 4, 0, Math.PI * 2); g.fill();
       g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(X + 4, Y + T - 4, 13, 4);
