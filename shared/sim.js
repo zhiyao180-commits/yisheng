@@ -406,7 +406,8 @@
         const was = g.pressed;
         if (link.mode === 'exact') {                       // 天平：人数正好才开
           const n = Math.min(6, Math.max(2, ps.length)); g.req = link.reqN[n] != null ? link.reqN[n] : link.reqN[String(n)];
-          g.pressed = g.count === g.req;
+          if (g.count === g.req) { g.pressed = true; g.timer = link.hold || 0; }        // 正好时打开，离开后再开 hold 秒
+          else if (g.pressed) { g.timer -= dt; if (g.timer <= 0 || g.count > g.req) g.pressed = false; }
         } else if (link.mode === 'latch') {                // 踩一下就一直开着
           g.req = 1; if (g.count >= 1) g.latched = true; g.pressed = !!g.latched;
         } else {

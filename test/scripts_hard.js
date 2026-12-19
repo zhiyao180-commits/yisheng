@@ -86,5 +86,21 @@
     { name: '把箱子推上右压板', a: { to: 85.3 }, b: { to: 84 }, until: (s) => s.gates.n && s.gates.n.pressed, t: 10 },
     { name: '两道闸门都开了，到终点', a: { to: 120, jumpAt: [85.9] }, b: { to: 119, jumpAt: [85.9] }, until: (s) => s.phase === 'clear', t: 14 },
   ];
+  S['人数天平'] = [
+    { name: '把箱子推上左边天平的第一格（人别踩上去）', a: { to: 16.45 }, b: { to: 15 }, until: (s, A) => s.gates.q.count === 1 && near(A, 16.45, 0.15), t: 10, cp: true },
+    { name: '退后助跑', a: { to: 13.6 }, b: { to: 12.2 }, until: (s, A) => near(A, 13.6, 0.3), t: 4 },
+    { name: '跳过箱子和空着的那格，两人站上右边天平', a: { to: 23.2, jumpAt: [16.2] }, b: { to: 22.3, jumpAt: [16.2] }, until: (s) => s.gates.q.pressed && s.gates.r.pressed, t: 8 },
+    { name: '两道门开了，过去', a: { to: 39 }, b: { to: 37.6 }, until: (s, A, B) => cx(B) > 37 && B.grounded, t: 8 },
+    { name: '走到坑边', a: { to: 46.6 }, b: { to: 45.3 }, until: (s, A, B) => near(A, 46.6, 0.3) && cx(B) > 44.7, t: 6, cp: true },
+    { name: 'B 先跳上第一块', a: { to: 46.4 }, b: { to: 50.5, jumpAt: [47.2] }, until: (s, A, B) => B.grounded && near(B, 50.5, 0.3) && fy(B) <= 14.05, t: 6 },
+    { name: 'B 跳过中间那块，落在第三块', a: { to: 47.3 }, b: { to: 52.5, jumpAt: [50.6] }, until: (s, A, B) => B.grounded && near(B, 52.5, 0.3) && fy(B) <= 14.05, t: 6 },
+    { name: 'A 跳上第一块', a: { to: 50.4, jumpAt: [47.4] }, b: { to: 52.5 }, until: (s) => s.gates.i.pressed && s.gates.n.pressed && s.gates.m.pressed, t: 6 },
+    { name: '门开了，跳过去', a: { to: 70, jumpAt: [50.2] }, b: { to: 69, jumpAt: [52.6] }, until: (s, A, B) => cx(A) > 66.5 && cx(B) > 66.5 && A.grounded && B.grounded, t: 8 },
+    { name: '跳上台阶和承重台，两人站上台上的天平', a: { to: 85.2, jumpAt: [77.3, 81.0] }, b: { to: 84.4, jumpAt: [77.3, 81.0] }, until: (s) => s.gates.b.pressed, t: 10, cp: true },
+    { name: '门开了，过去', a: { to: 103 }, b: { to: 101.6 }, until: (s, A, B) => cx(B) > 100 && B.grounded, t: 8 },
+    { name: '把箱子推上最后一块天平的右格，A 站左格', a: { to: 112.45 }, b: { to: 110.6 }, until: (s, A) => near(A, 112.45, 0.15) && still(A), t: 8 },
+    { name: 'B 跳到 A 头上', a: { to: 112.45 }, b: { to: 112.45, jumpAt: [111.4] }, until: (s) => s.gates.j.pressed, t: 6 },
+    { name: '到终点', a: { to: 136 }, b: { to: 136 }, until: (s) => s.phase === 'clear', t: 10 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
