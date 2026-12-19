@@ -102,7 +102,7 @@ for i,l in enumerate(L):
                 d.rectangle([X+1,Y+S-4,X+S-2,Y+S-1],fill=PLATE)
                 n=l['links'][c]['req']; n = '全' if n=='all' else n; d.text((X+S//2,Y+S-12),str(n),font=f_x,fill=PLATE,anchor='mm')
             elif c in 'AB':
-                mode=l['links'][c.lower()]['mode']
+                mode=l['links'][c.lower()].get('mode','gate')
                 if mode=='open':
                     d.rectangle([X+3,Y,X+S-4,Y+S-1],fill=GATE)
                     for k in range(0,S,6): d.line([X+3,Y+k,X+S-4,Y+k+3],fill=(99,99,102))
