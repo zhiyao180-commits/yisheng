@@ -656,7 +656,7 @@
       for (const f of X.fakeflags) f.used = false;
       for (const s of X.solids) if (s.kind === 'crush') { s.y = s.y0; s.s = 0; s.t = 0; }
       for (const c of X.chasers) { c.on = false; c.x = -1e9; }
-      if (X.lava) { X.lava.y = Math.min(this.L.h * T, this.cp.y + C.PH + 7 * T); X.lava.surge = 0; }
+      if (X.lava) { X.lava.y = this.cp.y + C.PH + 7 * T; X.lava.surge = 0; }   // 熔岩从存档点下方 7 格开始涨
       const cpx = this.cp.x;
       for (const s of X.sweeps) { s.on = false; s.front = -1e9; s.done = !first && s.trig <= cpx; }
       for (const u of X.us) if (first || u.x * T > cpx) { u.gone = false; u.ids.clear(); u.t0 = -1; }

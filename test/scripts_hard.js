@@ -130,5 +130,50 @@
     ...hops([[101, 12], [105, 10], [109, 12], [113, 14]], '压顶下').slice(0),
     { name: '到终点', a: { to: 136 }, b: { to: 136, jumpAt: [110.6] }, until: (s) => s.phase === 'clear', t: 10 },
   ];
+  // 竖版爬台：ls 是一串 [x1, x2, 行]。每层：B 先跳到 A 所在的这一层，A 再跳上下一层。
+  // fast 里的层是碎砖，不能停：两人一口气跳过它，直接到再上一层
+  const ledges = (ls, label, extra = {}, fast = []) => {
+    const st = [];
+    const jump = (from, to) => { const d = to[0] > from[0] ? 1 : -1; const gap = d > 0 ? to[0] - from[1] - 1 : from[0] - to[1] - 1; const e = gap <= 0 ? 1.0 : 0.35; return { d, at: d > 0 ? from[1] + 1 - e : from[0] + e, land: d > 0 ? to[0] + 1.4 : to[1] - 0.4 }; };
+    const stand = (cur, nxt) => { const d = nxt[0] > cur[0] ? 1 : -1; const w = cur[1] - cur[0]; const r = Math.min(1.4, w * 0.25); return { a: d > 0 ? cur[1] + 0.45 - r : cur[0] + 0.55 + r, b: d > 0 ? cur[1] - 0.7 - r : cur[0] + 1.7 + r }; };
+    let bOn = 0;   // B 当前所在层
+    for (let k = 0; k + 1 < ls.length; k++) {
+      const cur = ls[k];
+      if (fast.includes(k + 1) && k + 2 < ls.length) {
+        const mid = ls[k + 1], nxt = ls[k + 2], j1 = jump(cur, mid), j2 = jump(mid, nxt), sd = stand(nxt, ls[k + 3] || nxt);
+        const sc = stand(cur, mid);
+        if (bOn < k) { const j0 = jump(ls[k - 1], cur); st.push({ name: `${label}：B 跳上第 ${k} 层`, a: { to: sc.a }, b: { to: sc.b, jumpAt: [j0.at] }, until: (s, A, B) => onIsland(B, cur[0], cur[1] + 1, cur[2]) && Math.abs(cx(B) - sc.b) < 0.7 && Math.abs(cx(A) - sc.a) < 0.4, t: 6 }); }
+        else st.push({ name: `${label}：退到起跳点`, a: { to: sc.a }, b: { to: sc.b }, until: (s, A, B) => Math.abs(cx(A) - sc.a) < 0.35 && Math.abs(cx(B) - sc.b) < 0.7 && A.grounded && B.grounded, t: 6 });
+        st.push({ name: `${label}：两人一口气跳过第 ${k + 1} 层碎砖`, a: { to: sd.a, jumpAt: [j1.at, j2.at] }, b: { to: sd.b, jumpAt: [j1.at, j2.at] }, until: (s, A, B) => onIsland(A, nxt[0], nxt[1] + 1, nxt[2]) && onIsland(B, nxt[0], nxt[1] + 1, nxt[2]), t: 8 });
+        bOn = k + 2; k++; continue;
+      }
+      const nxt = ls[k + 1], j1 = jump(cur, nxt), sc = stand(cur, nxt);
+      if (bOn < k) {
+        const j0 = jump(ls[k - 1], cur);
+        st.push({ name: `${label}：B 跳上第 ${k} 层`, a: { to: sc.a }, b: { to: sc.b, jumpAt: [j0.at] }, until: (s, A, B) => onIsland(B, cur[0], cur[1] + 1, cur[2]) && onIsland(A, cur[0], cur[1] + 1, cur[2]) && Math.abs(cx(B) - sc.b) < 0.7, t: 6 });
+        bOn = k;
+      } else st.push({ name: `${label}：走到边上`, a: { to: sc.a }, b: { to: sc.b }, until: (s, A, B) => Math.abs(cx(A) - sc.a) < 0.35 && A.grounded && B.grounded && Math.abs(cx(B) - sc.b) < 0.7, t: 6 });
+      if (extra['pre' + k]) st.push(extra['pre' + k]);
+      const bEdge = j1.d > 0 ? cur[1] + 0.3 : cur[0] + 0.7;   // A 起跳后 B 跟到边上，绳子别拽住 A
+      st.push({ name: `${label}：A 跳上第 ${k + 1} 层`, a: { to: j1.land, jumpAt: [j1.at] }, b: { to: bEdge }, until: (s, A) => onIsland(A, nxt[0], nxt[1] + 1, nxt[2]), t: 6 });
+    }
+    const last = ls[ls.length - 1], prev = ls[ls.length - 2];
+    if (bOn < ls.length - 1) { const jl = jump(prev, last); st.push({ name: `${label}：B 跳上最后一层`, a: { to: jl.land + (jl.d > 0 ? 1.2 : -1.2) }, b: { to: jl.land, jumpAt: [jl.at] }, until: (s, A, B) => onIsland(B, last[0], last[1] + 1, last[2]), t: 6 }); }
+    return st;
+  };
+  const sw = (x, want, bx) => ({ name: '顶开关（熔岩猛涨）', a: (s, A) => s.ext.onoff !== want && Math.abs(cx(A) - x) < 0.3 && still(A) ? { to: x, jump: true } : { to: x }, b: { to: bx }, until: (s, A) => s.ext.onoff === want && A.grounded, t: 6 });
+  const A_ = [4, 11], B_ = [14, 21], C_ = [24, 31];
+  const lv = (z, r) => [z[0], z[1], r];
+  const mark = (st, names) => st.map(x => names.includes(x.name) ? Object.assign({}, x, { cp: true }) : x);
+  S['熔岩竖井'] = mark([
+    ...ledges([[0, 2, 90], lv(A_, 88), lv(B_, 86), lv(C_, 84), lv(B_, 82), lv(A_, 80), lv(B_, 78), lv(C_, 76), lv(B_, 74), lv(A_, 72), lv(B_, 70), lv(C_, 68), lv(B_, 66), lv(A_, 64), lv(B_, 62), [22, 25, 60]], '下半段', {
+      pre7: sw(31.4, 1, 28.6), pre9: sw(4.5, 0, 7.4),
+    }, [2, 4, 12]),
+    { name: '两人都进电梯（靠右站），等它升到顶', a: { to: 24.8 }, b: { to: 23.6 }, until: (s) => s.ext.cages[0].u >= 1, t: 12 },
+    ...ledges([[22, 25, 52], lv(B_, 50), lv(A_, 48), lv(B_, 46), lv(C_, 44), lv(B_, 42), lv(A_, 40), lv(B_, 38), lv(C_, 36), lv(B_, 34), lv(C_, 32), lv(B_, 30), [24, 33, 28]], '上半段', {
+      pre2: sw(4.5, 1, 7.4), pre4: sw(31.4, 0, 28.6),
+    }, [1, 7]),
+    { name: '到终点', a: { to: 32.8 }, b: { to: 32 }, until: (s) => s.phase === 'clear', t: 8 },
+  ], ['下半段：两人一口气跳过第 4 层碎砖', '下半段：B 跳上第 11 层', '上半段：B 跳上第 4 层']);
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
