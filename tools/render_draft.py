@@ -56,6 +56,8 @@ for i,l in enumerate(L):
                 d.rectangle([X+6,Y-S,X+7,Y+S-1],fill=(142,142,147)); d.rectangle([X-1,Y-S-12,X+S,Y-S+1],fill=(255,255,255),outline=TXT); d.text((X+S//2,Y-S-5),'5',font=f_x,fill=(10,132,255),anchor='mm')
             elif c=='F':
                 d.rectangle([X+3,Y-S+2,X+4,Y+S-1],fill=TXT); d.polygon([(X+5,Y-S+2),(X+13,Y-S+6),(X+5,Y-S+10)],fill=FLAG)
+            elif c=='-':
+                d.line([X,Y+S//2,X+S,Y+S//2],fill=(190,190,200),width=3)
             elif c=='Z':
                 d.rectangle([X,Y,X+S-1,Y+3],fill=(120,120,128)); d.polygon([(X+1,Y+3),(X+S//2,Y+S-1),(X+S-2,Y+3)],fill=SPK)
                 for k in range(1,4): d.point((X+S//2,Y+S+k*4),fill=SPK)
@@ -140,6 +142,25 @@ for i,l in enumerate(L):
         d.text((X+40,24),'→ 追刺 '+str(ch['speed'])+' 格/秒',font=f_s,fill=RED,anchor='lm'); trig_mark(ch['trig'],14)
     for dp in l.get('drops',[]):
         if dp['trig'].startswith('stand'): tag(dp['x1']*S,dp['y']*S+S+30,'站 '+dp['trig'][5:]+' 秒就掉')
+    for cg in l.get('cages',[]):
+        X,Y,ww,hh=cg['x']*S,cg['y']*S,cg['w']*S,cg['h']*S; X2,Y2=X+cg['dx']*S,Y+cg['dy']*S
+        d.line([X+ww//2,Y-14,X2+ww//2,Y2-14],fill=(200,200,210),width=2)
+        if cg['dy']==0: d.line([X+ww//2,0,X+ww//2,Y-14],fill=(200,200,210),width=1)
+        dash_rect(X2,Y2,X2+ww,Y2+hh,(255,90,80))
+        d.rectangle([X,Y,X+ww,Y+hh],outline=(235,60,50),width=4)
+        lab={'all':'全','half':'半','rest':'余'}[cg['need']]
+        d.ellipse([X+ww//2-11,Y-24,X+ww//2+11,Y-2],fill=(255,255,255),outline=(235,60,50),width=2); d.text((X+ww//2,Y-13),lab,font=f_x,fill=(235,60,50),anchor='mm')
+    for bl in l.get('balls',[]):
+        cx,cy=bl['x']*S+S//2,bl['y']*S+S//2
+        import math
+        pts=[]
+        for k in range(16):
+            r=10 if k%2==0 else 5; a=k*math.pi/8; pts.append((cx+r*math.cos(a),cy+r*math.sin(a)))
+        d.polygon(pts,fill=(110,110,120))
+    for pl in l.get('pillars',[]):
+        X,Y=pl['x']*S,pl['y']*S
+        dash_rect(X,Y-pl['h']*S,X+S,Y+S,(120,120,140)); d.rectangle([X,Y,X+S-1,Y+S-1],fill=(110,115,130))
+        for k in range(0,pl['h']*S,6): d.line([X+S//2-4,Y-k,X+S//2+4,Y-k-3],fill=(110,115,130))
     for e in l.get('enemies',[]):
         y0=e['y']*S; d.line([e['x1']*S,y0+S-2,(e['x2']+1)*S,y0+S-2],fill=(200,60,60),width=1)
         cx=(e['x1']+e['x2']+1)*S//2; d.ellipse([cx-7,y0,cx+7,y0+S],fill=(170,90,50)); d.rectangle([cx-4,y0+4,cx-2,y0+6],fill=(255,255,255)); d.rectangle([cx+2,y0+4,cx+4,y0+6],fill=(255,255,255))
@@ -184,7 +205,7 @@ for i,l in enumerate(L):
 H = sum(b[1].height + 110 + 26*((len(b[0]['signs'])+1)//2) + 40 for b in blocks) + 150
 canvas=Image.new('RGB',(W,H),(255,255,255)); d=ImageDraw.Draw(canvas)
 d.text((40,40),sys.argv[3] if len(sys.argv)>3 else '一绳到底 · 关卡地图',font=f_t,fill=TXT)
-leg=[('落刺',SPK),('红虚线=塌陷/压顶范围，红三角=触发点',(255,45,85)),('活塞(虚框=行程)',(110,115,130)),('开关砖 !',(255,255,255)),('黄砖',(255,200,0)),('紫砖',(170,100,255)),('箱子',(196,140,80)),('拉杆',(90,90,90)),('旋转火棍',(255,110,0)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE)]
+leg=[('吊篮(全=全员/半=一半人)',(235,60,50)),('刺球',(110,110,120)),('落刺',SPK),('红虚线=塌陷/压顶范围，红三角=触发点',(255,45,85)),('活塞(虚框=行程)',(110,115,130)),('开关砖 !',(255,255,255)),('黄砖',(255,200,0)),('紫砖',(170,100,255)),('箱子',(196,140,80)),('拉杆',(90,90,90)),('旋转火棍',(255,110,0)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE)]
 x=40; ly=95
 for name,col in leg:
     wdt=int(d.textlength(name,font=f_s))+52

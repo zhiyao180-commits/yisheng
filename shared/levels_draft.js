@@ -15,7 +15,7 @@
     const g = [];
     for (let y = 0; y < h; y++) g.push(new Array(w).fill('.'));
     const L = { name, sub, w, h, spawn: { x: 2, y: 2 }, signs: [], links: {}, weights: {}, movers: [], minPlayers: 1,
-      variants: [], firebars: [], drops: [], collapses: [], fakeflags: [], fakegoals: [], pistons: [], crushes: [], chasers: [], lava: null, core: '' };
+      variants: [], firebars: [], drops: [], collapses: [], fakeflags: [], fakegoals: [], pistons: [], crushes: [], chasers: [], cages: [], balls: [], pillars: [], lava: null, core: '' };
     let cur = null;
     const put = (x, y, c) => { if (x < 0 || x >= w || y < 0 || y >= h) throw new Error(name + ': 越界 ' + x + ',' + y); if (cur) cur.cells.push([x, y, c]); else g[y][x] = c; };
     const api = {
@@ -35,6 +35,9 @@
       piston(x, y, pw, ph, dx, dy, period, phase = 0) { L.pistons.push({ x, y, w: pw, h: ph, dx, dy, period, phase }); },
       crush(x1, x2, y1, y2, dy, trig) { L.crushes.push({ x1, x2, y1, y2, dy, trig }); },
       chaser(x, trig, speed) { L.chasers.push({ x, trig, speed }); },
+      cage(x, y, cw, ch, dx, dy, need) { L.cages.push({ x, y, w: cw, h: ch, dx, dy, need }); },
+      ball(x, y) { L.balls.push({ x, y }); },
+      pillar(x, y, ph, plate) { L.pillars.push({ x, y, h: ph, plate }); },
       lava(rate) { L.lava = { rate }; },
       core(t) { L.core = t; },
     };
@@ -201,6 +204,30 @@
       m.set(30, 62, 'F'); m.set(4, 52, 'F'); m.set(30, 48, 'F'); m.set(3, 42, 'F'); m.set(32, 35, 'F'); m.set(6, 31, 'F'); m.set(18, 29, 'F');
       m.set(32, 23, 'G');
       m.sign(20, 69, '熔岩每秒涨半格（人越多涨得越慢）');
+    }),
+    // ───────── 13 吊篮 ─────────
+    build('吊篮', '全员吊篮 · 刺球 · 升柱', 150, 34, (m) => {
+      m.core('红框吊篮挂在轨道上，头上的数字是还差几个人；全员进去它才开，路上全是刺球');
+      m.rect(0, 26, 14, 33); m.rect(15, 32, 47, 32, '^'); m.rect(15, 33, 47, 33); m.rect(48, 26, 60, 33);
+      m.cage(9, 24, 6, 2, 36, 0, 'all'); m.rect(9, 3, 50, 3, '-');
+      m.ball(22, 24); m.ball(30, 29); m.ball(38, 24);
+      m.sign(30, 17, '全员进吊篮它才开动（数字=还差几人）。★意外：中途在两颗刺球之间停 1 秒，叠在上层的人会被扎到');
+      m.rect(61, 26, 66, 33); m.rect(67, 0, 70, 8); m.rect(67, 26, 70, 33);
+      m.cage(61, 24, 6, 2, 0, -15, 'all'); m.rect(61, 0, 66, 7);
+      m.rect(61, 8, 66, 8, 'v'); m.ball(60, 16); m.ball(67, 13);
+      m.rect(71, 11, 90, 33);
+      m.sign(64, 4, '竖井吊篮把全队送上去。★意外：停在倒刺正下方——吊篮里谁一跳就碰到，人多只能叠着站时更危险');
+      m.cage(94, 8, 4, 2, 0, 12, 'half'); m.cage(100, 8, 4, 2, 0, 12, 'rest');
+      m.rect(91, 22, 105, 31, '.'); m.rect(91, 32, 105, 32, '^'); m.rect(91, 33, 105, 33);
+      m.rect(91, 10, 105, 21, '.'); m.rect(106, 20, 120, 33);
+      m.sign(99, 4, '两个吊篮各要一半人（单数时右边少一人），两边都满了才一起下降；绳子不够长，两边要挨着站');
+      m.set(110, 19, 'a'); m.link('a', { req: 1, mode: 'pillar' }); m.pillar(116, 19, 7, 110); m.ball(116, 11);
+      m.rect(121, 12, 149, 33);
+      m.sign(114, 9, '踩住压板，柱子升起当台阶。★意外：柱顶上方有刺球，柱子升到顶时站在上面的人正好撞上');
+      m.rect(138, 12, 139, 33, 'X');
+      m.spawn(3, 25);
+      m.set(52, 25, 'F'); m.set(73, 10, 'F'); m.set(108, 19, 'F'); m.set(124, 11, 'F');
+      m.set(146, 11, 'G');
     }),
   ];
   if (typeof module !== 'undefined') module.exports = DRAFT; else root.LEVELS_DRAFT = DRAFT;
