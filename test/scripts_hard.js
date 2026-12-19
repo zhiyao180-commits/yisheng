@@ -198,5 +198,25 @@
     { name: '穿过活塞和火棍，到存档旗', a: { to: 125 }, b: { to: 124 }, until: (s, A, B) => cx(B) > 123.6 && B.grounded, t: 14 },
     { name: '追刺开始：跳过台子、坑、台子，到终点', a: { to: 169, jumpAt: [131.4, 139.4, 155.4] }, b: { to: 169, jumpAt: [131.4, 139.4, 155.4] }, until: (s) => s.phase === 'clear', t: 14 },
   ];
+  const swHit = (x, want, ax, bx) => ({ name: '顶开关', a: (s, A) => s.ext.onoff !== want && Math.abs(cx(A) - x) < 0.3 && still(A) ? { to: x, jump: true } : { to: x }, b: { to: bx }, until: (s, A, B) => s.ext.onoff === want && A.grounded && B.grounded, t: 6 });
+  S['一绳到底'] = [
+    { name: 'A 当绳桩，B 下井拿钥匙', a: { to: 12.3 }, b: { to: 15.5 }, until: (s, A, B) => s.key && s.key.carrier === B.id, t: 12, cp: true },
+    { name: 'A 往回拉，B 爬出井', a: { to: 7 }, b: { to: 12, autoWall: true }, until: (s, A, B) => fy(B) <= 16.05 && cx(B) < 13 && B.grounded, t: 8 },
+    { name: '等井口碎砖长回来，退后助跑', a: { to: 8 }, b: { to: 6.5 }, until: (s, A, B, t) => t > 3.8, t: 5 },
+    { name: '跳过井，开门，走到开关桥前', a: { to: 33.3, jumpAt: [13.4] }, b: { to: 32, jumpAt: [13.4] }, until: (s, A, B) => s.doorOpen && near(A, 33.3, 0.3) && cx(B) > 31.4, t: 12 },
+    { name: '走过黄砖，到第一个安全岛', a: { to: 40.5 }, b: { to: 39.4 }, until: (s, A, B) => onIsland(A, 39, 42, 16) && onIsland(B, 39, 42, 16) && near(A, 40.5, 0.3), t: 8 },
+    swHit(40.5, 1, 40.5, 39.4),
+    { name: '走过紫砖，到第二个安全岛', a: { to: 48.5 }, b: { to: 47.4 }, until: (s, A, B) => onIsland(A, 47, 50, 16) && onIsland(B, 47, 50, 16) && near(A, 48.5, 0.3), t: 8 },
+    swHit(48.5, 0, 48.5, 47.4),
+    { name: '走过黄砖，到第三个安全岛', a: { to: 56.5 }, b: { to: 55.4 }, until: (s, A, B) => onIsland(A, 55, 58, 16) && onIsland(B, 55, 58, 16) && near(A, 56.5, 0.3), t: 8 },
+    swHit(56.5, 1, 56.5, 55.4),
+    { name: '走过紫砖，到存档旗', a: { to: 67 }, b: { to: 65.8 }, until: (s, A, B) => cx(B) > 65.4 && B.grounded && fy(B) <= 16.05, t: 8 },
+    { name: '把箱子推上天平（压顶开始往下压）', a: { to: 82.95 }, b: { to: 81.5 }, until: (s, A) => s.gates.b.pressed && near(A, 82.95, 0.2), t: 10, cp: true },
+    { name: '跳过箱子（别踩天平），冲出压顶，过门', a: { to: 95, jumpAt: [83.1] }, b: { to: 94, jumpAt: [83.1] }, until: (s, A, B) => cx(B) > 92.5 && B.grounded, t: 8 },
+    { name: '两人站进吊篮（别跳），跟着吊篮走', a: (s) => ({ to: s.ext.cages[0].x / 32 + 3.4 }), b: (s) => ({ to: s.ext.cages[0].x / 32 + 1.8 }), until: (s) => s.ext.cages[0].u >= 1, t: 14 },
+    { name: '跳上对岸，到存档旗', a: { to: 127, jumpAt: [118.6] }, b: { to: 126, jumpAt: [118.6] }, until: (s, A, B) => cx(B) > 125.6 && B.grounded && fy(B) <= 16.05, t: 8 },
+    { name: '身后塌陷：一路冲，跳过台子和碎砖', a: { to: 175.5, jumpAt: [133.4, 147.4], autoWall: true }, b: { to: 174.3, jumpAt: [133.4, 147.4], autoWall: true }, until: (s, A, B) => cx(B) > 173.4 && B.grounded && fy(B) <= 16.05, t: 16, cp: true },
+    { name: '跳过假终点的旗杆，再跳过两座台子，到终点', a: { to: 228, jumpAt: [181.2, 195.4, 213.4] }, b: { to: 228, jumpAt: [181.2, 195.4, 213.4] }, until: (s) => s.phase === 'clear', t: 16 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
