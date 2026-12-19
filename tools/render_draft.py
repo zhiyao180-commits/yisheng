@@ -141,7 +141,7 @@ for i,l in enumerate(L):
         for k in range(0,h,10): d.polygon([(X+8,k),(X+16,k+5),(X+8,k+10)],fill=RED)
         d.text((X+40,24),'→ 追刺 '+str(ch['speed'])+' 格/秒',font=f_s,fill=RED,anchor='lm'); trig_mark(ch['trig'],14)
     for dp in l.get('drops',[]):
-        if dp['trig'].startswith('stand'): tag(dp['x1']*S,dp['y']*S+S+30,'站 '+dp['trig'][5:]+' 秒就掉')
+        if dp['trig'].startswith('stand'): tag(dp['x1']*S-40,dp['y']*S+S+30,'站 4/4/3.5/3/3 秒就掉（2–6 人）')
     for cg in l.get('cages',[]):
         X,Y,ww,hh=cg['x']*S,cg['y']*S,cg['w']*S,cg['h']*S; X2,Y2=X+cg['dx']*S,Y+cg['dy']*S
         d.line([X+ww//2,Y-14,X2+ww//2,Y2-14],fill=(200,200,210),width=2)
