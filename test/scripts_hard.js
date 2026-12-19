@@ -102,5 +102,33 @@
     { name: 'B 跳到 A 头上', a: { to: 112.45 }, b: { to: 112.45, jumpAt: [111.4] }, until: (s) => s.gates.j.pressed, t: 6 },
     { name: '到终点', a: { to: 136 }, b: { to: 136 }, until: (s) => s.phase === 'clear', t: 10 },
   ];
+  // 一格一格跳：A 跳到下一块的同时 B 跳到 A 刚离开的那块
+  // 一格一格跳：B 先跳到 A 站的那块（两人挤一块），A 再跳下一块——这样绳子永远够长
+  const hops = (path, label) => {
+    const st = [];
+    for (let k = 0; k + 1 < path.length; k++) {
+      const [ax0, ar] = path[k], [ax1, ar1] = path[k + 1];
+      const pb = k > 0 ? path[k - 1] : null;
+      if (pb) st.push({ name: `${label}：B 跳到第 ${k} 块`, a: { to: ax0 + (ax1 > ax0 ? 1.45 : 0.55) }, b: { to: ax0 + (ax1 > ax0 ? 0.55 : 1.45), jumpAt: [ax0 > pb[0] ? pb[0] + 1.6 : pb[0] + 0.15] }, until: (s, A, B) => onIsland(B, ax0, ax0 + 2, ar) && onIsland(A, ax0, ax0 + 2, ar), t: 6 });
+      const ja = ax1 > ax0 ? ax0 + 1.6 : ax0 + 0.4;
+      st.push({ name: `${label}：A 跳到第 ${k + 1} 块`, a: { to: ax1 + 1, jumpAt: [ja] }, b: { to: ax0 + (ax1 > ax0 ? 0.55 : 1.45) }, until: (s, A) => onIsland(A, ax1, ax1 + 2, ar1), t: 6 });
+    }
+    return st;
+  };
+  S['一次性地砖'] = [
+    { name: '走到起点边上', a: { to: 6.6 }, b: { to: 5.2 }, until: (s, A, B) => near(A, 6.6, 0.3) && cx(B) > 4.6, t: 6, cp: true },
+    ...hops([[5.6, 14], [9, 14], [13, 12], [17, 10], [21, 12], [25, 10], [29, 12], [25, 14], [29, 16], [33, 14], [37, 12], [41, 10], [45, 12]], '砖阵'),
+    { name: 'B 也跳上岸', a: { to: 48 }, b: { to: 46.4, jumpAt: [42.6] }, until: (s, A, B) => onIsland(B, 45, 53, 12), t: 6 },
+    { name: '三道门开了，到存档旗', a: { to: 60 }, b: { to: 58.6 }, until: (s, A, B) => s.gates.m.pressed && s.gates.n.pressed && s.gates.q.pressed && cx(B) > 58, t: 10 },
+    { name: '一起走过一次性桥，A 跳上对岸', a: { to: 77.3, jumpAt: [60.6, 73.4] }, b: { to: 72.6, jumpAt: [60.6] }, until: (s, A, B) => A.grounded && cx(A) > 76.5 && fy(A) <= 14.05 && onIsland(B, 64, 74, 14), t: 10, cp: true },
+    { name: 'B 从桥头吊下去踩柱子上的压板', a: { to: 77.3 }, b: { to: 74.8 }, until: (s) => s.gates.r.pressed, t: 8 },
+    { name: 'A 往右拉，B 爬上岸', a: { to: 84 }, b: { to: 80, autoWall: true }, until: (s, A, B) => cx(B) > 76.3 && B.grounded && fy(B) <= 14.05, t: 10 },
+    { name: '到第二面存档旗', a: { to: 87 }, b: { to: 85.6 }, until: (s, A, B) => cx(B) > 85.2, t: 8 },
+    { name: '走到岸边', a: { to: 89.6 }, b: { to: 88.2 }, until: (s, A, B) => near(A, 89.6, 0.3) && cx(B) > 87.6, t: 6 },
+    ...hops([[89.1, 14], [93, 12], [97, 10], [101, 12]], '压顶下'),
+    { name: 'B 也跳到第 3 块，等压顶升起来', a: { to: 102.45 }, b: { to: 101.55, jumpAt: [98.6] }, until: (s, A, B) => { const c = s.ext.solids.find(o => o.kind === 'crush'); return onIsland(B, 101, 103, 12) && c.s === 3 && c.y + c.h < 8.6 * 32; }, t: 14 },
+    ...hops([[101, 12], [105, 10], [109, 12], [113, 14]], '压顶下').slice(0),
+    { name: '到终点', a: { to: 136 }, b: { to: 136, jumpAt: [110.6] }, until: (s) => s.phase === 'clear', t: 10 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);

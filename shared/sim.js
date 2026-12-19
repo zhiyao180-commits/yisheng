@@ -591,7 +591,11 @@
       // 身后塌陷：有人越过 trig 后，从 trig 左边 10 格起，地面一列一列往右塌
       X.sweeps = (L.sweeps || []).map(s => ({ trig: s.trig * T, y: s.y, x0: Math.max(0, s.trig - (s.back || 10)) * T, sp: Math.max(2.4, s.speed - 0.25 * (n - 2)) * T, front: -1e9, on: false, done: false }));
       // 一次性地砖：全队都踩过（或第一次踩上后过了 6 秒），并且上面没人时就碎
-      for (let y = 0; y < G.length; y++) for (let x = 0; x < G[y].length; x++) if (G[y][x] === 'u') { X.uAt[y * L.w + x] = X.us.length; X.us.push({ x, y, ids: new Set(), t0: -1, gone: false }); }
+      // 同一行相连的几格算一块，一起碎
+      for (let y = 0; y < G.length; y++) for (let x = 0; x < G[y].length; x++) if (G[y][x] === 'u') {
+        if (x > 0 && G[y][x - 1] === 'u') { const i = X.uAt[y * L.w + x - 1]; X.uAt[y * L.w + x] = i; X.us[i].x2 = x; }
+        else { X.uAt[y * L.w + x] = X.us.length; X.us.push({ x, x2: x, y, ids: new Set(), t0: -1, gone: false }); }
+      }
       // 落刺
       for (const d of L.drops || []) {
         let wait = 0.3, mode = 'pass';
@@ -796,7 +800,7 @@
       }
       for (const u of X.us) {
         if (u.gone) continue;
-        const top = u.y * T, x0 = u.x * T, x1 = x0 + T;
+        const top = u.y * T, x0 = u.x * T, x1 = (u.x2 + 1) * T;
         let on = false;
         for (const p of ps) if (p.grounded && Math.abs(p.y + C.PH - top) < 1.5 && p.x + C.PW > x0 + 1 && p.x < x1 - 1) { on = true; u.ids.add(p.id); }
         if (on && u.t0 < 0) u.t0 = this.time;

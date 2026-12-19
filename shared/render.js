@@ -176,7 +176,7 @@
       const k = 'sw' + Math.floor(s.f / T);
       if (!fx.c[k]) { fx.c[k] = 1; for (let i = 0; i < 10; i++) parts.push({ x: s.f - Math.random() * T, y: s.y * T + Math.random() * T * 3, vx: (Math.random() - 0.5) * 60, vy: -40 - Math.random() * 80, life: 0.9, t: 0, c: '156,118,86', s: 6, gr: 700 }); }
     }
-    const UA = L._uAt || (L._uAt = (() => { const m = {}; let i = 0; for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.grid[y][x] === 'u') m[y * L.w + x] = i++; return m; })());
+    const UA = L._uAt || (L._uAt = (() => { const m = {}; let i = 0; for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.grid[y][x] === 'u') m[y * L.w + x] = (x > 0 && L.grid[y][x - 1] === 'u') ? m[y * L.w + x - 1] : i++; return m; })());
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const c = L.grid[ty][tx], X = tx * T, Y = ty * T;
       if (SW.length && c !== '.' && SW.some(s => (tx + 1) * T <= s.f && ty >= s.y - 2)) continue;
