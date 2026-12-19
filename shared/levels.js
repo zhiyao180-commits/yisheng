@@ -179,7 +179,7 @@
   ];
 
   // 第 7 关起是扩展机关关卡（levels_more.js）
-  const MORE = typeof module !== 'undefined' ? require('./levels_more.js') : (root.LEVELS_MORE || []);
+  const MORE = typeof module !== 'undefined' ? require('./levels_more.js').concat(require('./levels_hard.js')) : (root.LEVELS_MORE || []).concat(root.LEVELS_HARD || []);
   const ALL = LEVELS.concat(MORE);
   if (typeof module !== 'undefined') module.exports = ALL; else root.LEVELS = ALL;
 })(this);
