@@ -134,8 +134,8 @@ wss.on('connection', (ws) => {
         if (tws) send(tws, { t: 'kicked' });
         return;
       }
-      case 'bot': {                                       // 测试人机：房主在大厅里增减
-        if (!r || r.host !== me.id || r.started) return;
+      case 'bot': {                                       // 测试人机：已下线（ENABLE_BOTS=1 时才可用）
+        if (!process.env.ENABLE_BOTS || !r || r.host !== me.id || r.started) return;
         if (msg.add) {
           if (r.members.length >= C.MAX_PLAYERS) return send(ws, { t: 'err', m: '房间已满（最多 6 人）' });
           const n = r.members.filter(x => x.bot).length + 1;

@@ -1,6 +1,6 @@
 // 联机人机测试：房主加两个人机 → 开始 → 房主一直往右走 → 人机应跟上
 const { spawn } = require('child_process'); const WebSocket = require('ws');
-const PORT = 3999, srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CREATE_PASSWORD: 't' }, stdio: 'ignore' });
+const PORT = 3999, srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CREATE_PASSWORD: 't', ENABLE_BOTS: '1' }, stdio: 'ignore' });
 const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 setTimeout(() => {
   const ws = new WebSocket('ws://localhost:' + PORT); let room, snap, me;

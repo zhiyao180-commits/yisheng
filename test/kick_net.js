@@ -1,6 +1,6 @@
 // 房主踢人：踢在线玩家（对方收到 kicked）、踢离线占位的人、踢人机
 const { spawn } = require('child_process'); const WebSocket = require('ws');
-const PORT = 3997, srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CREATE_PASSWORD: 't' }, stdio: 'ignore' });
+const PORT = 3997, srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CREATE_PASSWORD: 't', ENABLE_BOTS: '1' }, stdio: 'ignore' });
 const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m), wait = (ms) => new Promise(r => setTimeout(r, ms));
 function cli(name) { const ws = new WebSocket('ws://localhost:' + PORT); const c = { ws, room: null, got: [], tx: (m) => ws.send(JSON.stringify(m)) };
   ws.on('message', d => { const m = JSON.parse(d); c.got.push(m.t); if (m.t === 'room') c.room = m; }); return new Promise(r => ws.on('open', () => { c.tx({ t: 'hello', name }); r(c); })); }
