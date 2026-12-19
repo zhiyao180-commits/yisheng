@@ -39,10 +39,17 @@ function code4() {
   return c;
 }
 // LAG_MS：仅用于本地测试，模拟往返延迟（一半在发出、一半在收到时）
-const LAG = +process.env.LAG_MS || 0;
+const LAG = +process.env.LAG_MS || 0, JIT = +process.env.JITTER_MS || 0;
 function send(ws, msg) {
   const data = typeof msg === 'string' ? msg : JSON.stringify(msg);
-  if (LAG) return setTimeout(() => { if (ws && ws.readyState === 1) ws.send(data); }, LAG / 2);
+  if (LAG || JIT) {
+    // 模拟：固定延迟 + 偶发卡顿（TCP 重传时数据先堵住再一起到），保持先后顺序
+    const now = Date.now();
+    if (JIT && Math.random() < 0.03) ws._stallUntil = now + JIT * (0.5 + Math.random());
+    const due = Math.max(now + LAG / 2 + Math.random() * JIT * 0.15, ws._stallUntil || 0, ws._lastDue || 0);
+    ws._lastDue = due;
+    return setTimeout(() => { if (ws && ws.readyState === 1) ws.send(data); }, due - now);
+  }
   if (ws && ws.readyState === 1) ws.send(data);
 }
 function roomInfo(r) {
@@ -157,7 +164,7 @@ wss.on('connection', (ws) => {
       case 'start': {
         if (!r || r.host !== me.id) return;
         const lv = Math.max(0, Math.min(LEVELS.length - 1, msg.lv | 0));
-        r.sim = new Sim(LEVELS);
+        r.sim = new Sim(LEVELS); for (const m of r.members) m.inQ = null;
         for (const m of r.members) r.sim.addPlayer(m.id, m.name, m.look);
         r.sim.load(lv);
         r.follow = Follow.create(r.sim, new Set(r.members.filter(m => m.bot).map(m => m.id)));
@@ -171,7 +178,7 @@ wss.on('connection', (ws) => {
         broadcast(r, roomInfo(r));
         break;
       }
-      case 'in': if (r && r.sim) r.sim.setInput(me.id, msg); break;
+      case 'in': if (r && r.sim) { r.sim.setInput(me.id, msg); if (msg.q != null && msg.q !== me.inQ) { me.inQ = msg.q; me.inK = r.sim.tick; } } break;
       case 'reset': if (r && r.sim) r.sim.requestRespawn(); break;
       case 'emote': if (r && r.sim) r.sim.emote(me.id, Math.max(0, Math.min(7, msg.i | 0))); break;
     }
@@ -190,7 +197,9 @@ setInterval(() => {
     let n = 0;
     while (r.acc >= C.DT && n < 8) { if (r.follow) r.follow(); r.sim.step(); r.acc -= C.DT; n++; }
     if (n && r.sim.tick % 2 === 0 || n > 1) {
-      broadcast(r, r.sim.snapshot());
+      const snap = r.sim.snapshot();
+      snap.a = {}; for (const m of r.members) if (m.inQ != null) snap.a[m.id] = [m.inQ, m.inK];   // 每人最后收到的按键序号与帧号，供客户端预测对齐
+      broadcast(r, snap);
       if (r.sim.events.length) { broadcast(r, { t: 'ev', l: r.sim.events }); r.sim.events = []; }
     }
   }

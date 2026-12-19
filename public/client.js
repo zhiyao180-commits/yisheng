@@ -44,7 +44,7 @@
   const state = {
     mode: null,             // 'online' | 'local'
     myId: null, token: sessionStorage.getItem('ys_token'), room: null,
-    snaps: [], view: null, lastLv: -1, ping: 0,
+    snaps: [], view: null, lastLv: -1, ping: 0, net: { off: null, jit: 0, lastK: 0 },
     local: null, localCount: 3, localLv: 0, ctrl: 0, selLv: 0,
     input: { l: 0, r: 0, j: 0 }, sentInput: '',
     cam: { x: 0, y: 0, init: false },
@@ -54,8 +54,36 @@
   function show(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
     document.body.classList.toggle('in-game', id === 'game');
-    if (id === 'game') { resize(); maybeTutorial(); }
+    if (id === 'game') { resize(); maybeTutorial(); } else if (land.on) resize();
   }
+
+  // 安卓微信的内置浏览器常常不跟着手机旋转：手机已经横过来，页面却还是竖的，
+  // 原来的“请将手机横过来”提示因此一直挡着。现在页面是竖的时，直接把游戏画面整体转 90° 横着显示，
+  // 再用重力方向判断该往哪边转；能正常旋转的浏览器（页面本身变成横的）不受影响。
+  const land = { on: false, dir: 1 };
+  if (isTouch) addEventListener('devicemotion', (e) => {
+    const gx = e.accelerationIncludingGravity && e.accelerationIncludingGravity.x;
+    if (gx == null) return;
+    const v = /iPhone|iPad|iPod/.test(navigator.userAgent) ? -gx : gx;
+    const d = v > 6 ? 1 : v < -6 ? -1 : land.dir;
+    if (d !== land.dir) { land.dir = d; if (land.on) resize(); }
+  });
+  function updateLand() {
+    const on = isTouch && document.body.classList.contains('in-game') && innerHeight > innerWidth;
+    land.on = on;
+    document.body.classList.toggle('force-land', on);
+    const g = $('game');
+    if (on) {
+      g.style.width = innerHeight + 'px'; g.style.height = innerWidth + 'px';
+      g.style.transform = land.dir > 0 ? `translateX(${innerWidth}px) rotate(90deg)` : `translateY(${innerHeight}px) rotate(-90deg)`;
+    } else { g.style.width = ''; g.style.height = ''; g.style.transform = ''; }
+  }
+  // 屏幕坐标 → 游戏画面坐标（画面转了 90° 时要换算）
+  function toGame(e) {
+    if (!land.on) return { x: e.clientX, y: e.clientY };
+    return land.dir > 0 ? { x: e.clientY, y: innerWidth - e.clientX } : { x: innerHeight - e.clientY, y: e.clientX };
+  }
+  const gameW = () => land.on ? innerHeight : innerWidth;
   const nameInput = $('name');
   nameInput.value = localStorage.getItem('ys_name') || '';
   const myName = () => (nameInput.value.trim() || '玩家').slice(0, 8);
@@ -107,10 +135,17 @@
       case 'err': state.pendingPass = null; $('homeMsg').style.color = ''; $('homeMsg').textContent = m.m; $('roomMsg').textContent = m.m; break;
       case 'left': state.room = null; state.mode = null; show('home'); break;
       case 'kicked': state.room = null; state.mode = null; if (typeof stopGame === 'function') stopGame(); show('home'); $('homeMsg') && ($('homeMsg').textContent = '你已被房主移出房间'); break;
-      case 's':
+      case 's': {
         m.rt = performance.now();
-        state.snaps.push(m); if (state.snaps.length > 30) state.snaps.shift();
+        // 用服务器帧号对时：offset 取“到达时间 - 服务器时间”的下包络，抖动 = 超出下包络的部分
+        const st = m.k * C.DT * 1000, off = m.rt - st, nc = state.net;
+        if (nc.off == null || off < nc.off || m.k < nc.lastK) nc.off = off; else nc.off += (off - nc.off) * 0.002;
+        const late = off - nc.off;
+        nc.jit = late > nc.jit ? late : nc.jit * 0.997 + late * 0.003;
+        nc.lastK = m.k; m.sk = st;
+        state.snaps.push(m); if (state.snaps.length > 60) state.snaps.shift();
         break;
+      }
       case 'ev': onEvents(m.l); break;
       case 'pong': state.ping = Math.round(performance.now() - m.c); break;
     }
@@ -216,16 +251,17 @@
   touchEl.addEventListener('pointerdown', (e) => {
     e.preventDefault(); touchEl.setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse') return;
-    const left = e.clientX < innerWidth * 0.45;
-    pointers.set(e.pointerId, { side: left ? 'L' : 'R', ox: e.clientX, oy: e.clientY, dx: 0 });
-    if (left) { stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.classList.remove('hidden'); knob.style.transform = ''; }
+    const q = toGame(e), left = q.x < gameW() * 0.45;
+    pointers.set(e.pointerId, { side: left ? 'L' : 'R', ox: q.x, oy: q.y, dx: 0 });
+    if (left) { stick.style.left = q.x + 'px'; stick.style.top = q.y + 'px'; stick.classList.remove('hidden'); knob.style.transform = ''; }
     applyTouch();
   });
   touchEl.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId); if (!p) return;
     if (p.side === 'L') {
-      let dx = e.clientX - p.ox;
-      if (Math.abs(dx) > 56) { p.ox = e.clientX - Math.sign(dx) * 56; dx = Math.sign(dx) * 56; stick.style.left = p.ox + 'px'; } // 摇杆跟随手指
+      const qx = toGame(e).x;
+      let dx = qx - p.ox;
+      if (Math.abs(dx) > 56) { p.ox = qx - Math.sign(dx) * 56; dx = Math.sign(dx) * 56; stick.style.left = p.ox + 'px'; } // 摇杆跟随手指
       p.dx = dx; knob.style.transform = `translateX(${dx * 0.7}px)`;
     }
     applyTouch();
@@ -265,10 +301,10 @@
     };
     state.input = inp;
     const s = inp.l + '' + inp.r + inp.j;
-    if (state.mode === 'online' && s !== state.sentInput) { state.sentInput = s; wsSend({ t: 'in', ...inp }); }
+    if (state.mode === 'online' && s !== state.sentInput) { state.sentInput = s; state.inQ = (state.inQ || 0) + 1; wsSend({ t: 'in', ...inp, q: state.inQ }); }
     if (state.mode === 'local' && state.local) state.local.sim.setInput(state.myId, inp);
   }
-  setInterval(() => { if (state.mode === 'online') wsSend({ t: 'in', ...state.input }); }, 1000);
+  setInterval(() => { if (state.mode === 'online') wsSend({ t: 'in', ...state.input, q: state.inQ || 0 }); }, 1000);
 
   // 防止 iOS 双指缩放、长按菜单
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -372,7 +408,18 @@
     if (L.w) L.w.forEach((w, i) => { if (sim.wplat[i]) sim.wplat[i].down = !!w[2]; });
     if (sim.key && L.key) { sim.key.x = L.key[0]; sim.key.y = L.key[1]; sim.key.carrier = L.key[2]; }
     // 重放服务器还没收到的自己的按键
-    const n = Math.max(0, Math.min(40, Math.round(state.ping / 1000 / C.DT)));
+    // 要重放几帧：用服务器回传的“最后收到的按键序号 + 收到时的帧号”精确计算；找不到时沿用上次的结果
+    let n = pred.lagN != null ? pred.lagN : Math.round(state.ping / 1000 / C.DT);
+    const ack = L.a && L.a[state.myId];
+    if (ack) {
+      const i0 = pred.hist.findIndex(h => h.q === ack[0]);
+      if (i0 >= 0 && (i0 > 0 || pred.hist.length < 240)) {
+        const done = L.k - ack[1];                       // 服务器收到这次按键后已经模拟的帧数
+        n = Math.max(0, pred.hist.length - i0 - done);
+        pred.lagN = n;
+      }
+    }
+    n = Math.max(0, Math.min(60, n));
     const h = pred.hist.slice(-n);
     const me = byId[state.myId];
     if (me) me.jprev = h.length ? h[0].j : state.input.j ? 1 : 0;
@@ -389,7 +436,7 @@
     while (pred.acc >= C.DT) {
       pred.acc -= C.DT;
       const inp = { l: state.input.l ? 1 : 0, r: state.input.r ? 1 : 0, j: state.input.j ? 1 : 0 };
-      pred.hist.push(inp); if (pred.hist.length > 90) pred.hist.shift();
+      pred.hist.push({ ...inp, q: state.inQ || 0 }); if (pred.hist.length > 240) pred.hist.shift();
       pred.sim.setInput(state.myId, inp); pred.sim.step(); pred.sim.events = [];
     }
     const me = pred.sim.players.find(p => p.id === state.myId);
@@ -403,13 +450,15 @@
     pred.me = { x: me.x + pred.off.x, y: me.y + pred.off.y, face: me.face, gr: me.grounded, vx: me.vx };
   }
 
-  const INTERP = 90; // 毫秒：插值延迟，平滑网络抖动
+  // 插值延迟随网络抖动自动调整：网络稳定时约 70 毫秒，抖动大时最多 400 毫秒，换来别人的角色动作连贯
+  function interpDelay() { return Math.max(70, Math.min(400, 45 + state.net.jit * 1.3)); }
   function viewFromSnaps() {
     const S = state.snaps; if (!S.length) return null;
-    const t = performance.now() - INTERP;
+    const nc = state.net;
+    const t = nc.off == null ? Infinity : performance.now() - nc.off - interpDelay();   // 换算成服务器时间
     let a = S[S.length - 1], b = a;
-    for (let i = S.length - 1; i > 0; i--) if (S[i - 1].rt <= t) { a = S[i - 1]; b = S[i]; break; }
-    const k = b === a ? 1 : Math.max(0, Math.min(1, (t - a.rt) / (b.rt - a.rt)));
+    for (let i = S.length - 1; i > 0; i--) if (S[i - 1].sk <= t) { a = S[i - 1]; b = S[i]; break; }
+    const k = b === a ? 1 : Math.max(0, Math.min(1, (t - a.sk) / (b.sk - a.sk)));
     const L = S[S.length - 1], mem = membersById();
     const pa = {}; for (const p of a.p) pa[p[0]] = p;
     const players = b.p.map(p => {
@@ -432,7 +481,8 @@
   let W = 0, H = 0, DPR = 1, zoom = 1;
   function resize() {
     DPR = Math.min(2, devicePixelRatio || 1);
-    W = innerWidth; H = innerHeight;
+    updateLand();
+    W = land.on ? innerHeight : innerWidth; H = land.on ? innerWidth : innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     zoom = H / (9 * T);                       // 纵向约显示 9 格，手机上角色更清楚
     if (W / zoom < 16 * T) zoom = W / (16 * T); // 窄屏时保证横向至少 16 格

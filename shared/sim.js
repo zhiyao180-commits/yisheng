@@ -642,7 +642,8 @@
       const cpx = this.cp.x;
       // 箱子、吊篮、钥匙：还在存档点前方的才复位，已经用过的留在原处
       for (const b of X.boxes) if (first || b.x0 > cpx) { b.x = b.x0; b.y = b.y0; b.vx = 0; b.vy = 0; }
-      for (const m of X.cages) if (first || m.x0 + m.w > cpx) { m.u = 0; m.go = false; m.x = m.x0; m.y = m.y0; }
+      const vert = this.L.h > this.L.w;   // 竖版关卡按高度判断“在存档点前方”
+      for (const m of X.cages) if (first || (vert ? m.y0 <= this.cp.y + C.PH + T : m.x0 + m.w > cpx)) { m.hold = 0; m.u = 0; m.go = false; m.x = m.x0; m.y = m.y0; }
       for (const m of X.pillars) { m.u = 0; m.t = 0; m.x = m.x0; m.y = m.y0; }
       for (const k of X.keys) if (!k.used && (first || !(k.carrier && cpx > k.hx && this.players.some(p => p.id === k.carrier)))) { k.carrier = null; k.x = k.hx; k.y = k.hy; }
       for (const lv of X.levers) lv.touching.clear();
@@ -698,12 +699,13 @@
       // 吊篮：数人，够了就出发（成对的吊篮要两边都够）
       for (const m of X.cages) {
         m.cnt = 0;
-        for (const p of ps) if (p.grounded && p.x + C.PW > m.x + 2 && p.x < m.x + m.w - 2 && this.restsOn(p, ps, m.y)) m.cnt++;
+        for (const p of ps) { const cx = p.x + C.PW / 2; if (p.grounded && cx > m.x + 4 && cx < m.x + m.w - 4 && this.restsOn(p, ps, m.y)) m.cnt++; }   // 身体中心在吊篮里才算
       }
       for (const m of X.cages) {
         if (m.go || m.u >= 1) continue;
         const grp = X.cages.filter(o => o.group === m.group);
-        if (grp.every(o => o.cnt >= o.need)) for (const o of grp) o.go = true;
+        // 人数够了先等 0.6 秒、期间一直够才出发，免得最后一个人刚踩到边上就被丢下
+        if (grp.every(o => o.cnt >= o.need)) { m.hold = (m.hold || 0) + dt; if (m.hold >= (grp.length > 1 ? 0 : 0.6)) for (const o of grp) o.go = true; } else m.hold = 0;
       }
       for (const m of X.cages) if (m.go && m.u < 1) m.u = Math.min(1, m.u + m.sp * dt);
       // 升柱：踩一下压板就锁定，1.5 秒后慢慢升起
@@ -769,7 +771,8 @@
         if (d.s === 0) {
           if (d.mode === 'pass') { if (ps.some(p => p.x + C.PW / 2 > x1)) { d.s = 1; d.t = d.wait; } }
           else {
-            const under = ps.some(p => p.grounded && p.x + C.PW / 2 > x0 && p.x + C.PW / 2 < x1 && p.y > d.y * T && Math.abs(p.vx) < 30);
+            const riding = (p) => { const m = p.onMover != null && this.movers[p.onMover]; return m && m.cage && m.go && m.u < 1; };   // 还在电梯上升中不算“停留”
+            const under = ps.some(p => p.grounded && p.x + C.PW / 2 > x0 && p.x + C.PW / 2 < x1 && p.y > d.y * T && Math.abs(p.vx) < 30 && !riding(p));
             d.standT = under ? d.standT + dt : 0;
             if (d.standT >= d.wait) { d.s = 1; d.t = 0; }
           }

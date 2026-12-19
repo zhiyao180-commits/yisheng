@@ -114,7 +114,8 @@ footer { position: fixed; bottom: calc(10px + var(--sb)); left: 0; right: 0; tex
 .rotate span { color: var(--sub); font-size: 14px; }
 .rot-icon { width: 44px; height: 76px; border: 3px solid var(--text); border-radius: 10px; margin: auto; animation: rot 2s ease-in-out infinite; }
 @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) { body.in-game .rotate { display: flex; } }
+#game { transform-origin: 0 0; }
+body.force-land #game { right: auto; bottom: auto; }
 @media (max-height: 500px) {
   .card { padding: 16px 20px; gap: 8px; max-width: 560px; } .code { font-size: 30px; }
   h1 { font-size: 24px; } .sub { font-size: 13px; } input, .btn { padding-top: 10px; padding-bottom: 10px; font-size: 16px; }
