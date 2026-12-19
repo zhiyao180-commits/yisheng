@@ -615,7 +615,7 @@
       // 活塞（固定节奏往返）
       for (const p of L.pistons || []) X.solids.push({ kind: 'piston', x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T, x0: p.x * T, y0: p.y * T, dx: p.dx * T, dy: p.dy * T, period: p.period, phase: p.phase || 0 });
       // 箱子
-      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (G[y][x] === 'O') X.boxes.push({ box: true, isBox: true, x: x * T + 1, y: y * T + 2, w: 30, h: 30, x0: x * T + 1, y0: y * T + 2, vx: 0, vy: 0 });
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (G[y][x] === 'O') X.boxes.push({ box: true, isBox: true, x: x * T + 1, y: y * T, w: 30, h: 32, x0: x * T + 1, y0: y * T, vx: 0, vy: 0 });   // 高度正好一格：掉进一格深的坑后与地面齐平
       X.boxes.sort((a, b) => a.x0 - b.x0);
       // 第二把以后的钥匙与锁（第一组由原有逻辑处理）
       let kFirst = true, dFirst = true;
@@ -689,9 +689,15 @@
     },
     // 推箱子：箱子跟着人走同样的距离；前面被挡住就推不动
     pushBox(b, s) {
-      const x0 = b.x;
+      const x0 = b.x, y0 = b.y;
       b.x += s;
-      if (this.boxSolid(b.x, b.y, b.w, b.h) || this.rectHit(b.x, b.y, b.w, b.h, b)) { b.x = x0; return false; }
+      if (this.boxSolid(b.x, b.y, b.w, b.h) || this.rectHit(b.x, b.y, b.w, b.h, b)) {
+        // 箱子垫在坑里的箱子上时比地面低一点：推它时顺势抬上去
+        let ok = false;
+        const onBox = this.ext.boxes.some(o => o !== b && Math.abs(o.y - (y0 + b.h)) < 1 && o.x < x0 + b.w && o.x + o.w > x0);
+        for (let up = 1; up <= 4 && !ok && onBox; up++) { b.y = y0 - up; ok = !this.boxSolid(b.x, b.y, b.w, b.h) && !this.rectHit(b.x, b.y, b.w, b.h, b); }
+        if (!ok) { b.x = x0; b.y = y0; return false; }
+      }
       b.pushT = 0.1;
       return true;
     },

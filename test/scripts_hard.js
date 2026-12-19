@@ -64,5 +64,27 @@
     ...climb(160, 10, 7, 159.3, 164.4),
     { name: '到终点', a: { to: 173 }, b: { to: 173 }, until: (s) => s.phase === 'clear', t: 10 },
   ];
+  const box = (s, i) => s.ext.boxes.slice().sort((p, q) => p.x0 - q.x0)[i];
+  const bx = (b) => (b.x + b.w / 2) / 32, byr = (b) => (b.y + b.h) / 32;
+  S['推箱华容道'] = [
+    { name: '上台阶，走到 29 号洞上方', a: { to: 26, jumpAt: [9.4, 11.6] }, b: { to: 24.6, jumpAt: [9.4, 11.6] }, until: (s, A, B) => cx(B) > 24 && fy(B) <= 10.05 && B.grounded, t: 10, cp: true },
+    { name: '从 29 号洞跳下，落在两个箱子中间', a: { to: 29.5 }, b: { to: 29.5 }, until: (s, A, B) => fy(A) >= 13.95 && fy(B) >= 13.95 && A.grounded && B.grounded, t: 8 },
+    { name: '往左推箱子，推进一格深的坑当桥', a: { to: 20.6 }, b: { to: 22 }, until: (s) => byr(box(s, 0)) > 14.9, t: 10 },
+    { name: '回头跳过右边的箱子', a: { to: 32, jumpAt: [29.2] }, b: { to: 32.6, jumpAt: [29.2] }, until: (s, A, B) => cx(A) > 31.4 && cx(B) > 31.4 && A.grounded && B.grounded && fy(A) >= 13.95, t: 8 },
+    { name: '把右边的箱子推过桥、推上压板', a: { to: 17.5 }, b: { to: 19 }, until: (s) => s.gates.i && s.gates.i.pressed, t: 12 },
+        { name: '跳上悬台', a: { to: 46.5, jumpAt: [43.2] }, b: { to: 45.2, jumpAt: [43.2] }, until: (s, A, B) => onIsland(A, 44, 51, 12) && onIsland(B, 44, 51, 12), t: 8 },
+    { name: '把台上的箱子推下去', a: { to: 50.85 }, b: { to: 49.2 }, until: (s) => byr(box(s, 2)) > 13.95, t: 8 },
+    { name: '从悬台左边下去，从台下走到箱子左边', a: (s, A) => (fy(A) < 12.5 ? { to: 42.8 } : { to: 49.6 }), b: (s, A, B) => (fy(B) < 12.5 ? { to: 42.8 } : { to: 48.2 }), until: (s, A, B) => A.grounded && fy(A) >= 13.95 && cx(A) < 50.2 && B.grounded && fy(B) >= 13.95, t: 8 },
+    { name: '把箱子推到墙脚', a: { to: 52.2 }, b: { to: 50.6 }, until: (s) => bx(box(s, 2)) > 52.4, t: 8 },
+    { name: 'A 退到悬台外', a: { to: 51.45 }, b: { to: 49.8 }, until: (s, A) => near(A, 51.5, 0.2) && still(A), t: 4 },
+    { name: 'A 站上箱子', a: (s, A) => (A.grounded && fy(A) > 13.5 ? { to: 52.3, jump: true } : { to: 52.3 }), b: { to: 50.4 }, until: (s, A) => A.grounded && fy(A) < 13.1 && near(A, 52.3, 0.35), t: 6 },
+    ...climb(53, 13, 10, 52.3, 58),
+    { name: '沿上层走廊走到 67 号洞', a: { to: 66.4 }, b: { to: 64.6 }, until: (s, A, B) => cx(B) > 64 && fy(B) <= 10.05, t: 10, cp: true },
+    { name: '从 67 号洞跳下，落在两个箱子中间', a: { to: 67.5 }, b: { to: 67.5 }, until: (s, A, B) => fy(A) >= 13 && fy(B) >= 13 && A.grounded && B.grounded, t: 8 },
+    { name: '把右边的箱子推上左压板', a: { to: 70.3 }, b: { to: 69 }, until: (s) => s.gates.m && s.gates.m.pressed, t: 8 },
+    { name: '跳过压板上的箱子，走到下一个箱子左边', a: { to: 75.3, jumpAt: [69.9] }, b: { to: 73.8, jumpAt: [69.9] }, until: (s, A, B) => near(A, 75.3, 0.3) && A.grounded && fy(A) >= 13.95 && cx(B) > 72.3 && B.grounded, t: 8 },
+    { name: '把箱子推上右压板', a: { to: 85.3 }, b: { to: 84 }, until: (s) => s.gates.n && s.gates.n.pressed, t: 10 },
+    { name: '两道闸门都开了，到终点', a: { to: 120, jumpAt: [85.9] }, b: { to: 119, jumpAt: [85.9] }, until: (s) => s.phase === 'clear', t: 14 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
