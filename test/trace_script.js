@@ -1,5 +1,5 @@
 // 打印第一次死亡前的轨迹：node test/trace_script.js 关卡名 [人数] [第几次死亡]
-const D = require('../shared/levels_draft.js'), { Sim } = require('../shared/sim.js'), SB = require('./script_bot.js'), S = require('./scripts.js');
+const D = require('../shared/levels_more.js'), { Sim } = require('../shared/sim.js'), SB = require('./script_bot.js'), S = require('./scripts.js');
 const name = process.argv[2], n = +(process.argv[3] || 2), which = +(process.argv[4] || 1);
 const L = D.find(l => l.name === name); const sim = new Sim([L]);
 for (let k = 0; k < n; k++) sim.addPlayer(k + 1, 'P' + (k + 1), k); sim.load(0);

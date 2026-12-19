@@ -421,7 +421,8 @@
         for (const f of this.flags) {
           const fx = f.x * C.T, fy = f.y * C.T;
           if (!f.on && overlap(p.x, p.y, C.PW, C.PH, fx, fy - C.T, C.T, C.T * 2)) {
-            for (const g of this.flags) if (g.x <= f.x) g.on = true;
+            const vert = this.L.h > this.L.w;   // 竖版关卡：按高度算进度
+            for (const g of this.flags) if (vert ? g.y >= f.y : g.x <= f.x) g.on = true;
             this.cp = { x: fx + 5, y: (f.y + 1) * C.T - C.PH };
             this.events.push({ e: 'flag' });
           }
@@ -602,6 +603,7 @@
       for (const p of L.pistons || []) X.solids.push({ kind: 'piston', x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T, x0: p.x * T, y0: p.y * T, dx: p.dx * T, dy: p.dy * T, period: p.period, phase: p.phase || 0 });
       // 箱子
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (G[y][x] === 'O') X.boxes.push({ box: true, isBox: true, x: x * T + 1, y: y * T + 2, w: 30, h: 30, x0: x * T + 1, y0: y * T + 2, vx: 0, vy: 0 });
+      X.boxes.sort((a, b) => a.x0 - b.x0);
       // 第二把以后的钥匙与锁（第一组由原有逻辑处理）
       let kFirst = true, dFirst = true;
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
@@ -738,8 +740,10 @@
       }
       // 箱子：重力、落地、被移动平台带着走
       for (const b of X.boxes) {
+        // 先跟着上一帧所在的移动平台走，再判断是否还在平台上
+        if (b.onM) { const m = b.onM, x0 = b.x; b.x += m.mdx; if (this.boxSolid(b.x, b.y, b.w, b.h)) b.x = x0; if (b.x + b.w > m.x + 2 && b.x < m.x + m.w - 2) b.y = m.y - b.h; else b.onM = null; }
         b.vy = Math.min(C.MAXFALL, b.vy + C.GRAV * dt);
-        let dy = b.vy * dt, landed = false;
+        let dy = b.vy * dt, landed = false; const wasOn = b.onM; b.onM = null;
         const step = Math.sign(dy) * Math.min(Math.abs(dy), 8);
         while (Math.abs(dy) > 0.001) {
           const s = Math.sign(dy) * Math.min(Math.abs(dy), 8); dy -= s;
@@ -748,11 +752,10 @@
           const r = this.rectHit(b.x, b.y, b.w, b.h, b);
           if (r) { b.y = s > 0 ? r.y - b.h : r.y + r.h; landed = s > 0; break; }
           let onM = null;
-          if (s > 0) for (const m of this.movers) if (b.x + b.w > m.x + 2 && b.x < m.x + m.w - 2 && prevB <= m.y + 1 && b.y + b.h > m.y) { b.y = m.y - b.h; onM = m; break; }
+          if (s > 0) for (const m of this.movers) if (b.x + b.w > m.x + 2 && b.x < m.x + m.w - 2 && prevB <= m.y + 1.5 && b.y + b.h > m.y - 0.5) { b.y = m.y - b.h; onM = m; break; }
           if (onM) { landed = true; b.onM = onM; break; }
         }
-        if (landed) { if (b.vy > 250) this.events.push({ e: 'thud' }); b.vy = 0; } else b.onM = null;
-        if (b.onM) { const x0 = b.x; b.x += b.onM.mdx; if (this.boxSolid(b.x, b.y, b.w, b.h)) b.x = x0; b.y = b.onM.y - b.h; }
+        if (landed) { if (b.vy > 250) this.events.push({ e: 'thud' }); b.vy = 0; }
         // 从高处掉下来的箱子砸到人
         if (b.vy > 200) for (const p of ps) if (overlap(p.x + 2, p.y, C.PW - 4, 10, b.x, b.y, b.w, b.h)) this.crushed = p.id;
       }
@@ -789,7 +792,7 @@
         else if (c.s === 2) { c.vy = Math.min(1000, c.vy + C.GRAV * dt); c.fy += c.vy * dt; }
       }
       // 假存档旗
-      for (const f of X.fakeflags) if (!f.used && ps.some(p => overlap(p.x, p.y, C.PW, C.PH, f.x * T, (f.y - 1) * T, T, T * 2))) {
+      for (const f of X.fakeflags) if (!f.used && ps.some(p => overlap(p.x, p.y, C.PW, C.PH, f.x * T + 8, f.y * T - 14, 8, T + 14))) {   // 只有旗杆附近算碰到
         f.used = true;
         for (const d of this.dyn) if (d.linked) d.s = 2;
         this.events.push({ e: 'pop' });

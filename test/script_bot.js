@@ -17,10 +17,10 @@
       let want = !!cmd.jump;
       if (cmd.jumpAt) for (const x of cmd.jumpAt) { const c = cx(p); if (p.grounded && ((dir > 0 && c >= x && s.last < x + 0.6 && c < x + 0.6) || (dir < 0 && c <= x && c > x - 0.6))) want = true; }
       if (cmd.autoWall && p.grounded && dir) {
-        const T = C.T, front = Math.floor((p.x + (dir > 0 ? C.PW + 3 : -3)) / T), row = Math.floor((p.y + C.PH - 1) / T);
+        const T = C.T, front = Math.floor((p.x + (dir > 0 ? C.PW + 3 : -3)) / T), row = Math.floor((p.y + C.PH - 4) / T);
         if (sim.solidAt(front, row) && !sim.solidAt(front, row - 2)) want = true;
       }
-      if (want && p.grounded && !s.prevJ) s.hold = cmd.hop ? 5 : 16;
+      if (want && p.grounded && !s.prevJ) s.hold = cmd.hop ? (typeof cmd.hop === 'number' ? cmd.hop : 5) : 16;
       if (s.hold > 0) { inp.j = 1; s.hold--; }
       s.prevJ = inp.j; s.last = cx(p);
       return inp;

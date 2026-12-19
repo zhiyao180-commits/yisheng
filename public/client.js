@@ -2,8 +2,7 @@
 (function () {
   'use strict';
   const { Sim, C } = window.RopeSim;
-  // ?draft：预览第 7 关以后的草稿关卡（只在单机试玩里用，不影响联机）
-  const LEVELS = (/[?&]draft/.test(location.search) && window.LEVELS_DRAFT) ? window.LEVELS_DRAFT : window.LEVELS;
+  const LEVELS = window.LEVELS;
   const T = C.T;
   const STANDALONE = !!window.STANDALONE;   // 打包的单机页面：无服务器
   const $ = (id) => document.getElementById(id);
@@ -466,8 +465,9 @@
 
   // ---------------- 主循环 ----------------
   let lastT = performance.now(), hudT = 0;
-  function frame(now) {
-    requestAnimationFrame(frame);
+  function frame(now, manual) {
+    if (!manual) requestAnimationFrame(frame);
+    if (state.demoManual && !manual) return;     // 录制时由外部逐帧调用
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     if (!$('game').classList.contains('active')) return;
 
@@ -510,7 +510,7 @@
 
     const s = zoom * DPR;
     ctx.setTransform(s, 0, 0, s, 0, 0);
-    R.drawBackground(v.lv, cam.x, cam.y, vw, vh);
+    R.drawBackground(v.lv, cam.x, cam.y, vw, vh, L.theme);
     const sh = state.shake && now < state.shake ? (state.shake - now) / 280 * 4 : 0;
     const shx = sh ? (Math.random() - 0.5) * 2 * sh : 0, shy = sh ? (Math.random() - 0.5) * 2 * sh : 0;
     ctx.setTransform(s, 0, 0, s, -Math.round((cam.x + shx) * s), -Math.round((cam.y + shy) * s));
@@ -540,6 +540,27 @@
       state.localCount = n; startLocal(lv || 0); state.demo = true; state.myId = -1;
       endTut(); $('switcher').classList.add('hidden');
       state.bot = window.RopeBots.makeBots(state.local.sim, window.RopeBots.CFG[lv || 0] || {});
+    },
+    // 用脚本机器人（test/script_bot.js + test/scripts.js）演示草稿关卡
+    startScript(n, lv) {
+      state.localCount = n; startLocal(lv || 0); state.demo = true; state.myId = -1;
+      endTut(); $('switcher').classList.add('hidden');
+      const sb = window.ScriptBot.make(state.local.sim, window.LEVEL_SCRIPTS[LEVELS[lv || 0].name]);
+      state.bot = () => sb.tick(); state.sb = sb; state.sbSteps = window.LEVEL_SCRIPTS[LEVELS[lv || 0].name];
+      state.demoManual = true;
+    },
+    renderAt(t, caption) {
+      frame(t, true);
+      if (caption && state.sb) {                   // 演示视频：底部写出当前这一步在做什么
+        const st = state.sbSteps[Math.min(state.sb.step, state.sbSteps.length - 1)], txt = state.local.sim.phase === 'clear' ? '通关' : st ? st.name : '';
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.font = '600 26px -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif';
+        const w = ctx.measureText(txt).width + 44, x = (cv.width - w) / 2, y = cv.height - 70;
+        ctx.fillStyle = 'rgba(28,28,30,.78)'; ctx.beginPath(); ctx.roundRect(x, y, w, 46, 23); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, cv.width / 2, y + 24);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      }
+      return true;
     },
     advance(frames) {
       const sim = state.local.sim;

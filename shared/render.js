@@ -87,8 +87,8 @@
   const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
   // 背景：在屏幕坐标里画（调用前只设缩放、不平移），按相机位置做视差
-  function drawBackground(lv, camX, camY, vw, vh) {
-    const g = ctx, th = themeOf(lv), t = env.now() / 1000;
+  function drawBackground(lv, camX, camY, vw, vh, themeIdx) {
+    const g = ctx, th = themeIdx != null ? THEMES[themeIdx] : themeOf(lv), t = env.now() / 1000;
     g.fillStyle = th.sky; g.fillRect(0, 0, vw, vh);
     if (th.kind === 'night') {                                   // 星星与月亮
       for (let i = 0; i < 60; i++) {
@@ -166,7 +166,7 @@
   function drawLevel(v, L, x0, y0, x1, y1) {
     L = viewLevel(L, v.players.length);
     const XS = v.x || null;
-    const g = ctx; TH = themeOf(v.lv);
+    const g = ctx; TH = L.theme != null ? THEMES[L.theme] : themeOf(v.lv);
     const isG = (x, y) => { if (x < 0 || x >= L.w || y < 0 || y >= L.h) return false; const c = L.grid[y][x]; return c === '#' || c === 'X' || c === 'Y'; };
     const tx0 = Math.max(0, Math.floor(x0 / T)), tx1 = Math.min(L.w - 1, Math.floor(x1 / T));
     const ty0 = Math.max(0, Math.floor(y0 / T)), ty1 = Math.min(L.h - 1, Math.floor(y1 / T));
@@ -328,6 +328,7 @@
     fx.fReady = true;
     const meta = metaOf(L);
     if (v.mv && L.movers) v.mv.forEach(([mx, my], i) => {
+      if (!L.movers[i]) return;   // 吊篮、升柱等由 drawExt 画
       const w = L.movers[i].w * T;
       g.fillStyle = '#2C7BE5'; g.fillRect(mx, my, w, C.MOVER_H);
       g.fillStyle = '#6EA8F5'; g.fillRect(mx, my, w, 3);
