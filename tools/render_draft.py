@@ -98,10 +98,16 @@ for i,l in enumerate(L):
                 d.rectangle([X+1,Y+S-4,X+S-2,Y+S-1],fill=(150,90,255)); d.text((X+S//2,Y+S-12),'全',font=f_x,fill=(150,90,255),anchor='mm')
             elif c=='J':
                 d.rectangle([X,Y,X+S-1,Y+S-1],outline=(150,90,255),width=1)
-            elif c in 'ab':
-                d.rectangle([X+1,Y+S-4,X+S-2,Y+S-1],fill=PLATE)
-                n=l['links'][c]['req']; n = '全' if n=='all' else n; d.text((X+S//2,Y+S-12),str(n),font=f_x,fill=PLATE,anchor='mm')
-            elif c in 'AB':
+            elif c=='u':
+                d.rectangle([X,Y,X+S-1,Y+S-1],fill=(255,255,255),outline=(255,120,40),width=2); d.line([X+3,Y+3,X+S-4,Y+S-4],fill=(255,120,40),width=1)
+            elif c.islower() and c in l['links']:
+                lk=l['links'][c]; mode=lk.get('mode','gate')
+                d.rectangle([X+1,Y+S-4,X+S-2,Y+S-1],fill=(0,170,120) if mode=='exact' else PLATE)
+                if mode=='exact': n='='+str(lk['reqN']['2'])+'/'+str(lk['reqN']['6'])
+                elif mode=='latch': n='踩'
+                else: n=lk.get('req',1); n = '全' if n=='all' else n
+                d.text((X+S//2,Y+S-12),str(n),font=f_x,fill=(0,140,100) if mode=='exact' else PLATE,anchor='mm')
+            elif c.isupper() and c.lower() in l['links']:
                 mode=l['links'][c.lower()].get('mode','gate')
                 if mode=='open':
                     d.rectangle([X+3,Y,X+S-4,Y+S-1],fill=GATE)
@@ -136,6 +142,9 @@ for i,l in enumerate(L):
         dash_rect(min(X,X2),min(Y,Y2),max(X,X2)+ww,max(Y,Y2)+hh,(120,120,140))
         d.rectangle([X,Y,X+ww-1,Y+hh-1],fill=(110,115,130),outline=(60,60,70))
         d.line([X+ww//2,Y+hh//2,X2+ww//2,Y2+hh//2],fill=(60,60,70),width=1)
+    for sw in l.get('sweeps',[]):
+        X=sw['trig']*S; d.line([X,h-6,X+160,h-6],fill=(255,120,40),width=4); d.polygon([(X+160,h-12),(X+172,h-6),(X+160,h)],fill=(255,120,40))
+        d.text((X+6,h-22),'身后塌陷开始 '+str(sw['speed'])+' 格/秒',font=f_x,fill=(200,80,20),anchor='lm'); trig_mark(sw['trig'],sw.get('y',14))
     for ch in l.get('chasers',[]):
         X=ch['x']*S; d.rectangle([X,0,X+8,h],fill=RED)
         for k in range(0,h,10): d.polygon([(X+8,k),(X+16,k+5),(X+8,k+10)],fill=RED)
@@ -205,7 +214,7 @@ for i,l in enumerate(L):
 H = sum(b[1].height + 110 + 26*((len(b[0]['signs'])+1)//2) + 40 for b in blocks) + 150
 canvas=Image.new('RGB',(W,H),(255,255,255)); d=ImageDraw.Draw(canvas)
 d.text((40,40),sys.argv[3] if len(sys.argv)>3 else '一绳到底 · 关卡地图',font=f_t,fill=TXT)
-leg=[('吊篮(全=全员/半=一半人)',(235,60,50)),('刺球',(110,110,120)),('落刺',SPK),('红虚线=塌陷/压顶范围，红三角=触发点',(255,45,85)),('活塞(虚框=行程)',(110,115,130)),('开关砖 !',(255,255,255)),('黄砖',(255,200,0)),('紫砖',(170,100,255)),('箱子',(196,140,80)),('拉杆',(90,90,90)),('旋转火棍',(255,110,0)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE)]
+leg=[('吊篮(全=全员/半=一半人)',(235,60,50)),('刺球',(110,110,120)),('落刺',SPK),('红虚线=塌陷/压顶范围，红三角=触发点',(255,45,85)),('活塞(虚框=行程)',(110,115,130)),('开关砖 !',(255,255,255)),('黄砖',(255,200,0)),('紫砖',(170,100,255)),('箱子',(196,140,80)),('拉杆',(90,90,90)),('旋转火棍',(255,110,0)),('虚线框=按人数出现',(255,45,140)),('尖刺/倒刺',SPK),('碎砖',(160,120,84)),('假地面(红框)',SOL),('隐形砖(?)',(94,92,230)),('弹出尖刺',(255,150,140)),('承重平台',(120,160,190)),('弹簧',(255,59,48)),('移动平台(细框=终点)',(52,170,220)),('传送带',(72,72,74)),('坠落陷阱',(99,99,102)),('钥匙',KEY),('锁(用钥匙开)',(72,72,74)),('终点标牌',(255,255,255)),('存档旗',FLAG),('压板',PLATE),('闸门/桥',GATE),('天平压板(=2人/6人时的要求)',(0,170,120)),('一次性地砖',(255,120,40)),('身后塌陷',(255,120,40))]
 x=40; ly=95
 for name,col in leg:
     wdt=int(d.textlength(name,font=f_s))+52
