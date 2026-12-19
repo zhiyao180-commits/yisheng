@@ -190,5 +190,13 @@
     { name: 'A 去碰终点……是假的，全队掉进下面', a: { to: 124.4 }, b: { to: 122 }, until: (s, A, B) => A.grounded && B.grounded && fy(A) > 26.5 && fy(B) > 26.5, t: 10, cp: true },
     { name: '坑底是隧道：跳过三排地刺，到真终点', a: { to: 170, jumpAt: [134.2, 146.2, 158.2] }, b: { to: 169, jumpAt: [134.2, 146.2, 158.2] }, until: (s) => s.phase === 'clear', t: 14 },
   ];
+  S['熄灯'] = [
+    { name: '黑暗里往前走，跳过两个看不见的坑', a: { to: 53, jumpAt: [20.4, 40.4] }, b: { to: 51.6, jumpAt: [20.4, 40.4] }, until: (s, A, B) => cx(B) > 51 && B.grounded, t: 14, cp: true },
+    { name: '矮走廊：只在没顶的地方跳过刺球', a: { to: 79, jumpAt: [59.4, 66.4] }, b: { to: 77.8, jumpAt: [59.4, 66.4] }, until: (s, A, B) => cx(B) > 77 && B.grounded, t: 12 },
+    { name: '到存档旗，走到坑边', a: { to: 85.3 }, b: { to: 84 }, until: (s, A, B) => near(A, 85.3, 0.3) && cx(B) > 83.4, t: 8, cp: true },
+    { name: '跳上坑中间的小台，再跳过去（躲火棍）', a: { to: 96, jumpAt: [85.6, 90.6] }, b: { to: 95, jumpAt: [85.6, 90.6] }, until: (s, A, B) => cx(B) > 93.5 && B.grounded && fy(B) <= 14.05, t: 10 },
+    { name: '穿过活塞和火棍，到存档旗', a: { to: 125 }, b: { to: 124 }, until: (s, A, B) => cx(B) > 123.6 && B.grounded, t: 14 },
+    { name: '追刺开始：跳过台子、坑、台子，到终点', a: { to: 169, jumpAt: [131.4, 139.4, 155.4] }, b: { to: 169, jumpAt: [131.4, 139.4, 155.4] }, until: (s) => s.phase === 'clear', t: 14 },
+  ];
   if (typeof module !== 'undefined') module.exports = S; else root.HARD_SCRIPTS = S;
 })(this);
