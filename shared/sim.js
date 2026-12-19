@@ -36,12 +36,13 @@
       const L = this.levels[idx];
       this.levelIdx = idx;
       this.L = L;
-      this.grid = L.grid;
+      this.grid = gridFor(L, this.players.length);
+      const G = this.grid;
       this.plates = []; this.gates = {}; this.flags = []; this.key = null; this.door = null; this.goal = null;
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-        const c = L.grid[y][x];
-        if (c === 'K') this.key = { hx: x * C.T + 6, hy: y * C.T + 8, x: x * C.T + 6, y: y * C.T + 8, carrier: null };
-        else if (c === 'D') this.door = { x: x * C.T, y: (y - 1) * C.T, w: C.T, h: C.T * 2, tx: x, ty: y };
+        const c = G[y][x];
+        if (c === 'K') { if (!this.key) this.key = { hx: x * C.T + 6, hy: y * C.T + 8, x: x * C.T + 6, y: y * C.T + 8, carrier: null }; }
+        else if (c === 'D') { if (!this.door) this.door = { x: x * C.T, y: (y - 1) * C.T, w: C.T, h: C.T * 2, tx: x, ty: y }; }
         else if (c === 'G') this.goal = { x: x * C.T + C.T / 2, y: y * C.T, passed: new Set() };
         else if (c === 'F') this.flags.push({ x, y, on: false });
         else if (c >= 'a' && c <= 'z' && L.links[c]) this.plates.push({ x, y, ch: c, n: 0 });
@@ -49,25 +50,26 @@
       // 动态机关：C 碎砖、H 隐形砖、P 弹出尖刺（按扫描顺序编号，客户端用同一顺序解析）
       this.dyn = []; this.dynAt = {};
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-        const c = L.grid[y][x];
+        const c = G[y][x];
         if (c === 'C' || c === 'H' || c === 'P' || c === 'T' || c === 'X') { this.dynAt[y * L.w + x] = this.dyn.length; this.dyn.push({ x, y, c, s: 0, t: 0, fy: 0, vy: 0 }); }
       }
       // 承重平台：W 横向连续为一组
       this.wplat = []; this.wAt = {};
       for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-        if (L.grid[y][x] !== 'W' || (x > 0 && L.grid[y][x - 1] === 'W')) continue;
-        let x2 = x; while (x2 + 1 < L.w && L.grid[y][x2 + 1] === 'W') x2++;
+        if (G[y][x] !== 'W' || (x > 0 && G[y][x - 1] === 'W')) continue;
+        let x2 = x; while (x2 + 1 < L.w && G[y][x2 + 1] === 'W') x2++;
         const lim = (L.weights && L.weights[y * L.w + x]) || 2;
         for (let k = x; k <= x2; k++) this.wAt[y * L.w + k] = this.wplat.length;
         this.wplat.push({ x1: x, x2, y, lim, n: 0, down: false, t: 0 });
       }
       // 移动平台：往返运动（正弦缓动），只能从上方落上去
       this.movers = (L.movers || []).map(m => ({ x0: m.x * C.T, y0: m.y * C.T, w: m.w * C.T, dx: m.dx * C.T, dy: m.dy * C.T, period: m.period, phase: m.phase || 0, x: m.x * C.T, y: m.y * C.T, mdx: 0, mdy: 0 }));
-      for (const ch in L.links) this.gates[ch] = { pressed: false, timer: 0, count: 0, req: L.links[ch].req };
+      for (const ch in L.links) this.gates[ch] = { pressed: false, timer: 0, count: 0, req: L.links[ch].req || 1 };
       this.doorOpen = false;
       this.lockAt = {};
       if (this.goal && this.door) { this.lockAt[this.door.ty * L.w + this.door.tx] = 1; this.lockAt[(this.door.ty - 1) * L.w + this.door.tx] = 1; }
       this.cp = { x: L.spawn.x * C.T + 5, y: (L.spawn.y + 1) * C.T - C.PH };
+      this.extLoad(L);
       this.phase = 'play';
       this.phaseT = 0;
       this.deaths = 0;
@@ -101,6 +103,7 @@
     }
     respawnAll() {
       if (this.dyn) this.resetTraps();
+      if (this.ext) this.extReset();
       this.players.forEach((p, i) => this.placeAtCheckpoint(p, i));
       // 钥匙：存档点在钥匙原位之后时，钥匙留在持有者身上；否则放回原位
       if (this.key && !this.doorOpen) {
@@ -120,6 +123,7 @@
     }
     solidAt(tx, ty) {
       const c = this.tile(tx, ty);
+      if (this.ext) { const r = this.extSolid(c, tx, ty); if (r !== undefined) return r; }
       if (c === '#' || c === '<' || c === '>') return true;
       if (!this.doorOpen && this.lockAt && this.lockAt[ty * this.L.w + tx]) return true;
       if (c === 'T') return this.dyn[this.dynAt[ty * this.L.w + tx]].s < 2;
@@ -154,6 +158,14 @@
           if (this.boxSolid(p.x, p.y, C.PW, C.PH)) p.x -= s; // 兜底
           hit = true; break;
         }
+        if (this.ext) {
+          const r = this.rectHit(p.x, p.y, C.PW, C.PH, p);
+          if (r) {
+            if (r.box && !p.isBox && this.pushBox(r, s)) continue;
+            if (s > 0) p.x = r.x - C.PW - 0.001; else p.x = r.x + r.w + 0.001;
+            hit = true; break;
+          }
+        }
       }
       return hit;
     }
@@ -167,8 +179,15 @@
         if (this.boxSolid(p.x, p.y, C.PW, C.PH)) {
           const T = C.T;
           if (s > 0) { p.y = Math.floor((p.y + C.PH) / T) * T - C.PH; hit = 1; }
-          else { p.y = (Math.floor(p.y / T) + 1) * T; hit = -1; }
+          else { p.y = (Math.floor(p.y / T) + 1) * T; hit = -1; if (this.ext) this.extHeadHit(p); }
           break;
+        }
+        if (this.ext) {
+          const r = this.rectHit(p.x, p.y, C.PW, C.PH, p);
+          if (r) {
+            if (s > 0) { p.y = r.y - C.PH; hit = 1; p.onRect = r; } else { p.y = r.y + r.h; hit = -1; }
+            break;
+          }
         }
         if (s > 0 && this.movers) {
           for (let i = 0; i < this.movers.length; i++) {
@@ -291,12 +310,14 @@
         this.springPush(b, -nx * f * dt * kb, -ny * f * dt * kb);
       }
 
+      if (this.ext) this.extPre(ps, dt);
+
       // 1.8 移动平台运动，并带着站在上面的人一起走
       for (let i = 0; i < this.movers.length; i++) {
         const m = this.movers[i];
         // 往返一次：起点停 20% → 移动 30% → 终点停 20% → 返回 30%（移动段平滑加减速）
         const ph = ((this.time / m.period + m.phase) % 1 + 1) % 1, sm = (k) => k * k * (3 - 2 * k);
-        const u = ph < 0.2 ? 0 : ph < 0.5 ? sm((ph - 0.2) / 0.3) : ph < 0.7 ? 1 : 1 - sm((ph - 0.7) / 0.3);
+        const u = (m.cage || m.pillar) ? m.u : ph < 0.2 ? 0 : ph < 0.5 ? sm((ph - 0.2) / 0.3) : ph < 0.7 ? 1 : 1 - sm((ph - 0.7) / 0.3);
         const nx = m.x0 + m.dx * u, ny = m.y0 + m.dy * u;
         m.mdx = nx - m.x; m.mdy = ny - m.y; m.x = nx; m.y = ny; m.ph = ph; m.u = u;
         for (const p of ps) if (p.onMover === i) {
@@ -346,7 +367,7 @@
       }
       // 被绳子拉离地面后重新判定落地
       for (const p of ps) {
-        if (p.grounded && p.onMover == null && !this.boxSolid(p.x, p.y + 1, C.PW, C.PH) && !this.onSomeone(p, ps)) p.grounded = false;
+        if (p.grounded && p.onMover == null && !this.boxSolid(p.x, p.y + 1, C.PW, C.PH) && !this.onSomeone(p, ps) && !(this.ext && this.rectHit(p.x, p.y + 1, C.PW, C.PH, p))) p.grounded = false;
       }
 
       // 3.5 弹簧：站上去或落上去即被弹起
@@ -358,6 +379,7 @@
 
       // 4. 机关
       this.updateTraps(ps, dt);
+      if (this.ext) this.extPost(ps, dt);
 
       // 5. 压板与闸门
       for (const ch in this.gates) this.gates[ch].count = 0;
@@ -374,10 +396,12 @@
           }
           if (ok) pl.n++;
         }
+        if (this.ext) pl.n += this.boxesOnPlate(pl);
         if (this.gates[pl.ch]) this.gates[pl.ch].count += pl.n;
       }
       for (const ch in this.gates) {
         const g = this.gates[ch], link = this.L.links[ch];
+        if (link.mode === 'lever') continue;
         g.req = required(link.req, ps.length);
         const was = g.pressed;
         if (g.count >= g.req) { g.pressed = true; g.timer = link.hold || 0; }
@@ -412,14 +436,14 @@
       }
       if (this.goal && ps.length) {
         for (const p of ps) if (!this.goal.passed.has(p.id) && p.x + C.PW / 2 > this.goal.x) { this.goal.passed.add(p.id); this.events.push({ e: 'sign', id: p.id, left: ps.length - this.goal.passed.size }); }
-        if (ps.every(p => this.goal.passed.has(p.id))) { this.phase = 'clear'; this.phaseT = 2.5; this.events.push({ e: 'clear', t: this.time }); }
+        if (!this.predict && ps.every(p => this.goal.passed.has(p.id))) { this.phase = 'clear'; this.phaseT = 2.5; this.events.push({ e: 'clear', t: this.time }); }
       } else if (this.doorOpen && ps.length) {
         const d = this.door;
         const all = ps.every(p => overlap(p.x, p.y, C.PW, C.PH, d.x - C.T, d.y, d.w + C.T * 2, d.h));
         if (all) { this.phase = 'clear'; this.phaseT = 3; this.events.push({ e: 'clear', t: this.time }); }
       }
-      for (const p of ps) {
-        if (p.y > this.L.h * C.T + 40 || this.touchSpike(p) || this.crushed === p.id) {
+      if (!this.predict) for (const p of ps) {
+        if (p.y > this.L.h * C.T + 40 || this.touchSpike(p) || this.crushed === p.id || (this.ext && this.extKill(p))) {
           this.phase = 'dead'; this.phaseT = 1.1; this.deaths++; this._respawned = true;
           this.events.push({ e: 'dead', id: p.id });
           break;
@@ -518,17 +542,333 @@
         t: 's', k: this.tick, lv: this.levelIdx, ph: this.phase, pt: +this.phaseT.toFixed(2),
         tm: +this.time.toFixed(1), dn: this.deaths,
         p: this.players.map(p => [p.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.face, p.grounded ? 1 : 0,
-          Math.round(p.vx), p.emote == null ? -1 : p.emote]),
+          Math.round(p.vx), p.emote == null ? -1 : p.emote, Math.round(p.vy)]),
+        st: +this.time.toFixed(3),
         key: this.key ? [Math.round(this.key.x), Math.round(this.key.y), this.key.carrier] : null,
         g, d: this.doorOpen ? 1 : 0, dy: this.dynStr(), tr: this.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, Math.round(d.fy)] : null).filter(Boolean), gp: this.goal ? this.goal.passed.size : 0, mv: this.movers.map(m => [Math.round(m.x), Math.round(m.y)]), w: this.wplat.map(w => [w.n, Math.min(w.lim, this.players.length), w.down ? 1 : 0]), f: this.flags.map(f => f.on ? 1 : 0), pl: this.plates.map(p => p.n),
+        x: this.ext ? this.extView() : undefined,
       };
     }
   }
+
+  // ======================================================================
+  // 第 7 关以后的新机制（只有关卡里用到时才启用；老关卡 this.ext 为 null，行为不变）
+  // ======================================================================
+  // 按人数生成本局地图：套用 team() 变体；塌陷段、假终点地板标成 Y；压顶区域的格子由移动方块代替
+  function gridFor(L, n) {
+    const hasExt = (L.variants && L.variants.length) || (L.collapses && L.collapses.length) || (L.fakegoals && L.fakegoals.length) || (L.crushes && L.crushes.length);
+    if (!hasExt) return L.grid;
+    L._gridN = L._gridN || {};
+    const key = Math.max(1, n | 0);
+    if (L._gridN[key]) return L._gridN[key];
+    const g = L.grid.map(r => r.split(''));
+    for (const v of L.variants || []) if (key >= v.min && key <= v.max) for (const [x, y, c] of v.cells) g[y][x] = c;
+    for (const c of L.crushes || []) for (let y = c.y1; y <= c.y2; y++) for (let x = c.x1; x <= c.x2; x++) g[y][x] = '.';
+    for (const c of L.collapses || []) for (let x = c.x1; x <= c.x2; x++) g[c.y][x] = 'Y';
+    for (const f of L.fakegoals || []) for (let x = f.x1; x <= f.x2; x++) g[f.y + 1][x] = 'Y';
+    return (L._gridN[key] = g.map(r => r.join('')));
+  }
+
+  const EXT = {
+    extLoad(L) {
+      const has = (k) => L[k] && (Array.isArray(L[k]) ? L[k].length : true);
+      const uses = ['variants', 'drops', 'collapses', 'fakeflags', 'fakegoals', 'pistons', 'crushes', 'chasers', 'cages', 'balls', 'pillars', 'firebars', 'lava'].some(has)
+        || this.grid.some(r => /[!12Ol]/.test(r)) || (this.grid.join('').split('K').length > 2);
+      if (!uses) { this.ext = null; return; }
+      const T = C.T, n = Math.max(2, this.players.length), G = this.grid;
+      const X = this.ext = { onoff: 0, cool: 0, solids: [], boxes: [], drops: [], cols: [], colAt: {}, keys: [], locks: [], lockAt: {}, levers: [], cages: [], pillars: [], fakeflags: [], balls: [], firebars: [], chasers: [], lava: null, n };
+      // 落刺
+      for (const d of L.drops || []) {
+        let wait = 0.3, mode = 'pass';
+        if (d.trig === 'stand') { mode = 'stand'; wait = (L.standTimes && L.standTimes[Math.min(6, n)]) || 3; }
+        else if (/^pass/.test(d.trig)) wait = parseFloat(d.trig.slice(4)) || 0.3;
+        X.drops.push({ x1: d.x1, x2: d.x2, y: d.y, mode, wait, s: 0, t: 0, fy: 0, vy: 0, standT: 0 });
+      }
+      // 塌陷段与假终点
+      const addCol = (x1, x2, y, trig, sign) => { const i = X.cols.length; X.cols.push({ x1, x2, y, trig, sign, s: 0, t: 0, fy: 0, vy: 0 }); for (let x = x1; x <= x2; x++) X.colAt[y * L.w + x] = i; };
+      for (const c of L.collapses || []) addCol(c.x1, c.x2, c.y, c.trig, null);
+      for (const f of L.fakegoals || []) addCol(f.x1, f.x2, f.y + 1, null, { x: f.x, y: f.y });
+      // 假存档旗：旁边两格内的弹出尖刺只由它触发，并且不预警
+      for (const f of L.fakeflags || []) {
+        X.fakeflags.push({ x: f.x, y: f.y, used: false });
+        for (const d of this.dyn) if (d.c === 'P' && Math.abs(d.x - f.x) <= 2 && Math.abs(d.y - f.y) <= 1) d.linked = true;
+      }
+      // 压顶（触发后整块往下压）
+      for (const c of L.crushes || []) {
+        const sp = (c.dy * T) / (2.6 + 0.5 * n);            // 人越多压得越慢
+        X.solids.push({ kind: 'crush', x: c.x1 * T, y: c.y1 * T, w: (c.x2 - c.x1 + 1) * T, h: (c.y2 - c.y1 + 1) * T, y0: c.y1 * T, dy: c.dy * T, trig: c.trig * T, ret: c.ret !== false, sp, s: 0, t: 0 });
+      }
+      // 活塞（固定节奏往返）
+      for (const p of L.pistons || []) X.solids.push({ kind: 'piston', x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T, x0: p.x * T, y0: p.y * T, dx: p.dx * T, dy: p.dy * T, period: p.period, phase: p.phase || 0 });
+      // 箱子
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (G[y][x] === 'O') X.boxes.push({ box: true, isBox: true, x: x * T + 1, y: y * T + 2, w: 30, h: 30, x0: x * T + 1, y0: y * T + 2, vx: 0, vy: 0 });
+      // 第二把以后的钥匙与锁（第一组由原有逻辑处理）
+      let kFirst = true, dFirst = true;
+      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+        const c = G[y][x];
+        if (c === 'K') { if (kFirst) kFirst = false; else X.keys.push({ hx: x * T + 6, hy: y * T + 8, x: x * T + 6, y: y * T + 8, carrier: null, used: false }); }
+        if (c === 'D') { if (dFirst) dFirst = false; else { const i = X.locks.length; X.locks.push({ tx: x, ty: y, open: false }); X.lockAt[y * L.w + x] = i; X.lockAt[(y - 1) * L.w + x] = i; } }
+        if (c === 'l') X.levers.push({ x, y, ch: 'l', touching: new Set() });
+      }
+      // 吊篮与升柱：作为移动平台加入（只能从上方站上去）
+      const need = (k) => k === 'all' ? n : k === 'half' ? Math.ceil(n / 2) : n - Math.ceil(n / 2);
+      for (const c of L.cages || []) {
+        const m = { x0: c.x * T, y0: (c.y + c.h) * T, w: c.w * T, dx: c.dx * T, dy: c.dy * T, x: c.x * T, y: (c.y + c.h) * T, mdx: 0, mdy: 0, cage: true, need: need(c.need), group: c.need === 'all' ? 'a' + X.cages.length : 'pair', u: 0, sp: 1 / Math.max(1.5, Math.hypot(c.dx, c.dy) / 3), go: false, cnt: 0, cw: c.w, ch: c.h, period: 1, phase: 0 };
+        X.cages.push(m); this.movers.push(m);
+      }
+      for (const p of L.pillars || []) {
+        const ch = Object.keys(L.links).find(k => L.links[k].mode === 'pillar');
+        const m = { x0: (p.x - 1) * T, y0: p.y * T, w: 3 * T, dx: 0, dy: -p.h * T, x: (p.x - 1) * T, y: p.y * T, mdx: 0, mdy: 0, pillar: true, ch, u: 0, t: 0, ph: p.h, period: 1, phase: 0 };
+        X.pillars.push(m); this.movers.push(m);
+      }
+      X.balls = (L.balls || []).map(b => ({ x: b.x * T + T / 2, y: b.y * T + T / 2 }));
+      X.firebars = (L.firebars || []).map(f => ({ x: f.x * T + T / 2, y: f.y * T + T / 2, len: f.len, speed: f.speed }));
+      X.chasers = (L.chasers || []).map(c => ({ trig: c.trig * T, x0: (c.trig - 12) * T, x: -1e9, sp: Math.max(2.2, c.speed - 0.3 * (n - 2)) * T, on: false }));
+      if (L.lava) X.lava = { y: L.h * T, rate: L.lava.rate * T * (1.15 - 0.075 * n), surge: 0 };
+      this.extReset(true);
+    },
+
+    extReset(first) {
+      const X = this.ext, T = C.T;
+      X.onoff = 0; X.cool = 0;
+      for (const d of X.drops) { d.s = 0; d.t = 0; d.fy = 0; d.vy = 0; d.standT = 0; }
+      for (const c of X.cols) { c.s = 0; c.t = 0; c.fy = 0; c.vy = 0; }
+      for (const f of X.fakeflags) f.used = false;
+      for (const s of X.solids) if (s.kind === 'crush') { s.y = s.y0; s.s = 0; s.t = 0; }
+      for (const c of X.chasers) { c.on = false; c.x = -1e9; }
+      if (X.lava) { X.lava.y = Math.min(this.L.h * T, this.cp.y + C.PH + 7 * T); X.lava.surge = 0; }
+      const cpx = this.cp.x;
+      // 箱子、吊篮、钥匙：还在存档点前方的才复位，已经用过的留在原处
+      for (const b of X.boxes) if (first || b.x0 > cpx) { b.x = b.x0; b.y = b.y0; b.vx = 0; b.vy = 0; }
+      for (const m of X.cages) if (first || m.x0 + m.w > cpx) { m.u = 0; m.go = false; m.x = m.x0; m.y = m.y0; }
+      for (const m of X.pillars) { m.u = 0; m.t = 0; m.x = m.x0; m.y = m.y0; }
+      for (const k of X.keys) if (!k.used && (first || !(k.carrier && cpx > k.hx && this.players.some(p => p.id === k.carrier)))) { k.carrier = null; k.x = k.hx; k.y = k.hy; }
+      for (const lv of X.levers) lv.touching.clear();
+      for (const ch in this.gates) if (this.L.links[ch].mode === 'lever') this.gates[ch].pressed = false;
+    },
+
+    extSolid(c, tx, ty) {
+      const X = this.ext, k = ty * this.L.w + tx;
+      if (X.lockAt[k] != null) return !X.locks[X.lockAt[k]].open;
+      if (c === '!') return true;
+      if (c === '1') return X.onoff === 0;
+      if (c === '2') return X.onoff === 1;
+      if (c === 'Y') return X.cols[X.colAt[k]].s < 2;
+      if (c === 'Z' || c === 'O' || c === 'l') return false;
+      if (c === 'L') return this.gates.l ? this.gates.l.pressed : false;
+      return undefined;
+    },
+
+    // 移动方块与箱子：返回与给定矩形重叠的那一个
+    rectHit(x, y, w, h, self) {
+      const X = this.ext;
+      for (const s of X.solids) if (x < s.x + s.w && x + w > s.x && y < s.y + s.h && y + h > s.y) return s;
+      for (const b of X.boxes) if (b !== self && x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return b;
+      return null;
+    },
+    // 推箱子：箱子跟着人走同样的距离；前面被挡住就推不动
+    pushBox(b, s) {
+      const x0 = b.x;
+      b.x += s;
+      if (this.boxSolid(b.x, b.y, b.w, b.h) || this.rectHit(b.x, b.y, b.w, b.h, b)) { b.x = x0; return false; }
+      b.pushT = 0.1;
+      return true;
+    },
+
+    // 顶到开关砖
+    extHeadHit(p) {
+      const X = this.ext, T = C.T, ty = Math.floor((p.y - 1) / T);
+      if (X.cool > 0) return;
+      for (let tx = Math.floor((p.x + 2) / T); tx <= Math.floor((p.x + C.PW - 2) / T); tx++) {
+        if (this.tile(tx, ty) !== '!') continue;
+        X.onoff ^= 1; X.cool = 0.35; X.bump = { x: tx, y: ty, t: this.time };
+        this.events.push({ e: 'switch' });
+        if (X.lava) X.lava.surge += 3 * T;              // 熔岩塔：每顶一次开关，熔岩猛涨 3 格
+        // 砖块出现在人身上：直接挤死
+        for (const q of this.players) if (this.boxSolid(q.x + 2, q.y + 2, C.PW - 4, C.PH - 4)) { this.crushed = q.id; break; }
+        return;
+      }
+    },
+
+    extPre(ps, dt) {
+      const X = this.ext, T = C.T;
+      if (X.cool > 0) X.cool -= dt;
+      // 吊篮：数人，够了就出发（成对的吊篮要两边都够）
+      for (const m of X.cages) {
+        m.cnt = 0;
+        for (const p of ps) if (p.grounded && p.x + C.PW > m.x + 2 && p.x < m.x + m.w - 2 && this.restsOn(p, ps, m.y)) m.cnt++;
+      }
+      for (const m of X.cages) {
+        if (m.go || m.u >= 1) continue;
+        const grp = X.cages.filter(o => o.group === m.group);
+        if (grp.every(o => o.cnt >= o.need)) for (const o of grp) o.go = true;
+      }
+      for (const m of X.cages) if (m.go && m.u < 1) m.u = Math.min(1, m.u + m.sp * dt);
+      // 升柱：踩一下压板就锁定，1.5 秒后慢慢升起
+      for (const m of X.pillars) {
+        const g = this.gates[m.ch];
+        if (m.t === 0 && g && g.pressed) m.t = 1e-6;
+        if (m.t > 0) { m.t += dt; if (m.t > 1.5) m.u = Math.min(1, m.u + dt / 4); }
+      }
+
+      // 移动方块
+      for (const s of X.solids) {
+        let nx = s.x, ny = s.y;
+        if (s.kind === 'piston') {
+          const ph = ((this.time / s.period + s.phase) % 1 + 1) % 1, sm = (k) => k * k * (3 - 2 * k);
+          const u = ph < 0.2 ? 0 : ph < 0.5 ? sm((ph - 0.2) / 0.3) : ph < 0.7 ? 1 : 1 - sm((ph - 0.7) / 0.3);
+          nx = s.x0 + s.dx * u; ny = s.y0 + s.dy * u;
+        } else if (s.kind === 'crush') {
+          if (s.s === 0 && ps.some(p => p.x + C.PW / 2 > s.trig && p.x < s.x + s.w)) { s.s = 1; this.events.push({ e: 'rumble' }); }
+          if (s.s === 1) { ny = Math.min(s.y0 + s.dy, s.y + s.sp * dt); if (ny >= s.y0 + s.dy) { s.s = 2; s.t = 1.2; } }
+          else if (s.s === 2 && s.ret) { s.t -= dt; if (s.t <= 0) s.s = 3; }
+          else if (s.s === 3) { ny = Math.max(s.y0, s.y - T * dt); if (ny <= s.y0) s.s = 0; }
+        }
+        const mdx = nx - s.x, mdy = ny - s.y;
+        s.x = nx; s.y = ny;
+        if (!mdx && !mdy) continue;
+        for (const p of ps) {
+          const on = mdy !== 0 && Math.abs(p.y + C.PH - (s.y - mdy)) < 2 && p.x + C.PW > s.x && p.x < s.x + s.w;   // 站在方块上面
+          if (!overlap(p.x, p.y, C.PW, C.PH, s.x, s.y, s.w, s.h) && !(on && mdy < 0)) { if (on && mdy > 0) p.y += mdy; continue; }
+          if (mdy < 0) { p.y = s.y - C.PH; p.vy = Math.min(p.vy, 0); p.grounded = true; }
+          else if (mdy > 0) p.y = s.y + s.h + 0.01;
+          if (mdx > 0) p.x = s.x + s.w + 0.01; else if (mdx < 0) p.x = s.x - C.PW - 0.01;
+          if (this.boxSolid(p.x + 1, p.y + 1, C.PW - 2, C.PH - 2)) this.crushed = p.id;   // 被挤进墙里
+        }
+      }
+      // 箱子：重力、落地、被移动平台带着走
+      for (const b of X.boxes) {
+        b.vy = Math.min(C.MAXFALL, b.vy + C.GRAV * dt);
+        let dy = b.vy * dt, landed = false;
+        const step = Math.sign(dy) * Math.min(Math.abs(dy), 8);
+        while (Math.abs(dy) > 0.001) {
+          const s = Math.sign(dy) * Math.min(Math.abs(dy), 8); dy -= s;
+          const prevB = b.y + b.h; b.y += s;
+          if (this.boxSolid(b.x, b.y, b.w, b.h)) { b.y = s > 0 ? Math.floor((b.y + b.h) / T) * T - b.h : (Math.floor(b.y / T) + 1) * T; landed = s > 0; break; }
+          const r = this.rectHit(b.x, b.y, b.w, b.h, b);
+          if (r) { b.y = s > 0 ? r.y - b.h : r.y + r.h; landed = s > 0; break; }
+          let onM = null;
+          if (s > 0) for (const m of this.movers) if (b.x + b.w > m.x + 2 && b.x < m.x + m.w - 2 && prevB <= m.y + 1 && b.y + b.h > m.y) { b.y = m.y - b.h; onM = m; break; }
+          if (onM) { landed = true; b.onM = onM; break; }
+        }
+        if (landed) { if (b.vy > 250) this.events.push({ e: 'thud' }); b.vy = 0; } else b.onM = null;
+        if (b.onM) { const x0 = b.x; b.x += b.onM.mdx; if (this.boxSolid(b.x, b.y, b.w, b.h)) b.x = x0; b.y = b.onM.y - b.h; }
+        // 从高处掉下来的箱子砸到人
+        if (b.vy > 200) for (const p of ps) if (overlap(p.x + 2, p.y, C.PW - 4, 10, b.x, b.y, b.w, b.h)) this.crushed = p.id;
+      }
+    },
+
+    extPost(ps, dt) {
+      const X = this.ext, T = C.T, L = this.L;
+      // 落刺
+      for (const d of X.drops) {
+        const x0 = d.x1 * T, x1 = (d.x2 + 1) * T;
+        if (d.s === 0) {
+          if (d.mode === 'pass') { if (ps.some(p => p.x + C.PW / 2 > x1)) { d.s = 1; d.t = d.wait; } }
+          else {
+            const under = ps.some(p => p.grounded && p.x + C.PW / 2 > x0 && p.x + C.PW / 2 < x1 && p.y > d.y * T && Math.abs(p.vx) < 30);
+            d.standT = under ? d.standT + dt : 0;
+            if (d.standT >= d.wait) { d.s = 1; d.t = 0; }
+          }
+        } else if (d.s === 1) { d.t -= dt; if (d.t <= 0) { d.s = 2; d.vy = 250; this.events.push({ e: 'drop' }); } }
+        else if (d.s === 2) {
+          d.vy = Math.min(1300, d.vy + C.GRAV * 1.4 * dt); d.fy += d.vy * dt;
+          const yy = d.y * T + d.fy;
+          for (const p of ps) if (overlap(p.x + 3, p.y, C.PW - 6, C.PH, x0 + 4, yy + 4, x1 - x0 - 8, T - 8)) this.crushed = p.id;
+          if (yy > L.h * T || this.boxSolid(x0 + 4, yy + T - 4, x1 - x0 - 8, 4)) d.s = 3;
+        }
+      }
+      // 塌陷
+      for (const c of X.cols) {
+        if (c.s === 0) {
+          let go = false;
+          if (c.sign) go = ps.some(p => overlap(p.x, p.y, C.PW, C.PH, c.sign.x * T, (c.sign.y - 1) * T, T, T * 2));
+          else if (c.trig != null) go = ps.some(p => p.x + C.PW / 2 > c.trig * T + T / 2);
+          if (go) { c.s = 1; c.t = 0.12; this.events.push({ e: 'collapse' }); }
+        } else if (c.s === 1) { c.t -= dt; if (c.t <= 0) { c.s = 2; for (const p of ps) this.unstick(p); } }
+        else if (c.s === 2) { c.vy = Math.min(1000, c.vy + C.GRAV * dt); c.fy += c.vy * dt; }
+      }
+      // 假存档旗
+      for (const f of X.fakeflags) if (!f.used && ps.some(p => overlap(p.x, p.y, C.PW, C.PH, f.x * T, (f.y - 1) * T, T, T * 2))) {
+        f.used = true;
+        for (const d of this.dyn) if (d.linked) d.s = 2;
+        this.events.push({ e: 'pop' });
+      }
+      // 拉杆：每个人碰到时扳一下
+      for (const lv of X.levers) {
+        for (const p of ps) {
+          const t = overlap(p.x, p.y, C.PW, C.PH, lv.x * T + 6, lv.y * T, T - 12, T);
+          if (t && !lv.touching.has(p.id)) { lv.touching.add(p.id); const g = this.gates[lv.ch]; g.pressed = !g.pressed; this.events.push({ e: g.pressed ? 'gateOn' : 'gateOff', ch: lv.ch }); for (const q of ps) this.unstick(q); }
+          else if (!t) lv.touching.delete(p.id);
+        }
+      }
+      // 第二把以后的钥匙
+      for (const k of X.keys) {
+        if (k.used) continue;
+        if (!k.carrier) { for (const p of ps) if (!(this.key && this.key.carrier === p.id) && overlap(p.x, p.y, C.PW, C.PH, k.x, k.y, 20, 16)) { k.carrier = p.id; this.events.push({ e: 'key', id: p.id }); break; } }
+        else {
+          const c = ps.find(p => p.id === k.carrier);
+          if (!c) { k.carrier = null; k.x = k.hx; k.y = k.hy; continue; }
+          k.x = c.x + 1; k.y = c.y - 34;
+          for (const lk of X.locks) if (!lk.open && overlap(c.x, c.y, C.PW, C.PH, lk.tx * T - 6, (lk.ty - 1) * T, T + 12, T * 2)) { lk.open = true; k.used = true; k.carrier = null; k.x = -999; this.events.push({ e: 'door' }); break; }
+        }
+      }
+      // 追刺
+      for (const c of X.chasers) {
+        if (!c.on && ps.some(p => p.x + C.PW / 2 > c.trig)) { c.on = true; c.x = c.x0; this.events.push({ e: 'chase' }); }
+        if (c.on) c.x += c.sp * dt;
+      }
+      // 熔岩
+      if (X.lava) {
+        const lv = X.lava, sv = Math.min(lv.surge, 6 * T * dt);
+        lv.surge -= sv; lv.y -= lv.rate * dt + sv;
+      }
+    },
+
+    extKill(p) {
+      const X = this.ext;
+      for (const c of X.chasers) if (c.on && p.x < c.x + 10) return true;
+      if (X.lava && p.y + C.PH > X.lava.y + 4) return true;
+      for (const b of X.balls) if (Math.hypot(p.x + C.PW / 2 - b.x, p.y + C.PH / 2 - b.y) < 9 + 12) return true;
+      for (const f of X.firebars) {
+        const a = this.time * f.speed;
+        for (let k = 0; k <= f.len; k++) {
+          const bx = f.x + Math.cos(a) * k * C.T * 0.9, by = f.y + Math.sin(a) * k * C.T * 0.9;
+          if (Math.hypot(p.x + C.PW / 2 - bx, p.y + C.PH / 2 - by) < 7 + 11) return true;
+        }
+      }
+      return false;
+    },
+
+    boxesOnPlate(pl) {
+      const link = this.L.links[pl.ch]; if (!link || link.mode === 'lever') return 0;
+      const px0 = pl.x * C.T, px1 = px0 + C.T, py = (pl.y + 1) * C.T;
+      let n = 0;
+      for (const b of this.ext.boxes) if (Math.abs(b.y + b.h - py) < 2 && b.x + b.w > px0 + 4 && b.x < px1 - 4) n++;
+      return n;
+    },
+
+    extView() {
+      const X = this.ext;
+      return {
+        oo: X.onoff, bump: X.bump ? [X.bump.x, X.bump.y, +(this.time - X.bump.t).toFixed(2)] : null,
+        dr: X.drops.map(d => [d.s, Math.round(d.fy)]), co: X.cols.map(c => [c.s, Math.round(c.fy)]),
+        so: X.solids.map(s => [Math.round(s.x), Math.round(s.y), s.w, s.h, s.kind === 'crush' ? 1 : 0]),
+        bx: X.boxes.map(b => [Math.round(b.x), Math.round(b.y)]),
+        ks: X.keys.map(k => [Math.round(k.x), Math.round(k.y), k.carrier, k.used ? 1 : 0]), lk: X.locks.map(l => l.open ? 1 : 0),
+        cg: X.cages.map(m => [Math.round(m.x), Math.round(m.y), m.cnt, m.need, m.cw, m.ch]),
+        pi: X.pillars.map(m => [Math.round(m.x), Math.round(m.y), m.ph]),
+        ch: X.chasers.map(c => c.on ? Math.round(c.x) : null), lv: X.lava ? Math.round(X.lava.y) : null,
+        ff: X.fakeflags.map(f => f.used ? 1 : 0), t: +this.time.toFixed(2),
+      };
+    },
+  };
+  Object.assign(Sim.prototype, EXT);
 
   function overlap(ax, ay, aw, ah, bx, by, bw, bh) {
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
   }
 
-  const api = { Sim, C, required };
+  const api = { Sim, C, required, gridFor };
   if (typeof module !== 'undefined') module.exports = api; else root.RopeSim = api;
 })(this);

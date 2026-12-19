@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   const { Sim, C } = window.RopeSim;
-  const LEVELS = window.LEVELS;
+  // ?draft：预览第 7 关以后的草稿关卡（只在单机试玩里用，不影响联机）
+  const LEVELS = (/[?&]draft/.test(location.search) && window.LEVELS_DRAFT) ? window.LEVELS_DRAFT : window.LEVELS;
   const T = C.T;
   const STANDALONE = !!window.STANDALONE;   // 打包的单机页面：无服务器
   const $ = (id) => document.getElementById(id);
@@ -341,8 +342,68 @@
       key: sim.key ? [sim.key.x, sim.key.y, sim.key.carrier] : null, g, d: sim.doorOpen, f: sim.flags.map(f => f.on), pl: sim.plates.map(p => p.n),
       dy: sim.dynStr(), tr: sim.dyn.map((d, i) => d.c === 'T' && d.s === 2 ? [i, d.fy] : null).filter(Boolean),
       w: sim.wplat.map(w => [w.n, Math.min(w.lim, sim.players.length), w.down ? 1 : 0]), gp: sim.goal ? sim.goal.passed.size : 0, mv: sim.movers.map(m => [m.x, m.y]),
+      x: sim.ext ? sim.extView() : null,
     };
   }
+  // ---------------- 客户端预测 ----------------
+  // 自己的角色在本机先动：拿到服务器快照后，从快照状态出发，把服务器还没收到的自己的按键（约一个往返时间）重放一遍。
+  // 队友仍按服务器数据插值显示。预测结果与服务器有出入时，用一个逐渐衰减的偏移平滑过去，不会突然跳动。
+  const pred = { sim: null, key: '', lv: -1, hist: [], acc: 0, k: -1, off: { x: 0, y: 0 }, me: null };
+  function predSync(L) {
+    const ids = L.p.map(p => p[0]).join(',');
+    if (!pred.sim || pred.key !== ids || pred.lv !== L.lv) {
+      const sim = new Sim(LEVELS); sim.predict = true;
+      for (const p of L.p) sim.addPlayer(p[0], '', 0);
+      sim.load(L.lv); sim.events = [];
+      pred.sim = sim; pred.key = ids; pred.lv = L.lv; pred.k = -1;
+    }
+    const sim = pred.sim, byId = {};
+    for (const p of sim.players) byId[p.id] = p;
+    for (const a of L.p) {
+      const p = byId[a[0]]; if (!p) continue;
+      p.x = a[1]; p.y = a[2]; p.face = a[3]; p.grounded = !!a[4]; p.vx = a[5]; p.vy = a[7] || 0;
+      p.stand = null; p.onMover = null; p.jbuf = 0; p.coyote = p.grounded ? C.COYOTE : 0;
+      if (a[0] !== state.myId) { const d = Math.abs(p.vx) > 20 ? Math.sign(p.vx) : 0; sim.setInput(p.id, { l: d < 0, r: d > 0 }); }
+    }
+    sim.time = L.st != null ? L.st : L.tm; sim.phase = 'play';
+    for (const ch in L.g) if (sim.gates[ch]) { sim.gates[ch].pressed = !!L.g[ch][0]; sim.gates[ch].timer = (sim.L.links[ch] && sim.L.links[ch].hold) || 0; }
+    sim.doorOpen = !!L.d;
+    if (L.dy) for (let i = 0; i < sim.dyn.length && i < L.dy.length; i++) sim.dyn[i].s = +L.dy[i];
+    if (L.tr) for (const [i, fy] of L.tr) if (sim.dyn[i]) sim.dyn[i].fy = fy;
+    if (L.w) L.w.forEach((w, i) => { if (sim.wplat[i]) sim.wplat[i].down = !!w[2]; });
+    if (sim.key && L.key) { sim.key.x = L.key[0]; sim.key.y = L.key[1]; sim.key.carrier = L.key[2]; }
+    // 重放服务器还没收到的自己的按键
+    const n = Math.max(0, Math.min(40, Math.round(state.ping / 1000 / C.DT)));
+    const h = pred.hist.slice(-n);
+    const me = byId[state.myId];
+    if (me) me.jprev = h.length ? h[0].j : state.input.j ? 1 : 0;
+    for (const inp of h) { sim.setInput(state.myId, inp); sim.step(); }
+    sim.events = [];
+  }
+  function predStep(dt) {
+    const S = state.snaps; if (!S.length) return;
+    const L = S[S.length - 1];
+    if (L.ph !== 'play' || L.x) { pred.me = null; return; }
+    const prev = pred.me ? { x: pred.me.x, y: pred.me.y } : null;
+    if (L.k !== pred.k) { pred.k = L.k; predSync(L); }
+    pred.acc += dt;
+    while (pred.acc >= C.DT) {
+      pred.acc -= C.DT;
+      const inp = { l: state.input.l ? 1 : 0, r: state.input.r ? 1 : 0, j: state.input.j ? 1 : 0 };
+      pred.hist.push(inp); if (pred.hist.length > 90) pred.hist.shift();
+      pred.sim.setInput(state.myId, inp); pred.sim.step(); pred.sim.events = [];
+    }
+    const me = pred.sim.players.find(p => p.id === state.myId);
+    if (!me) { pred.me = null; return; }
+    // 校正时的跳变变成偏移，逐渐衰减
+    if (prev && pred.lastShown) {
+      const jx = pred.lastShown.x - (me.x + pred.off.x), jy = pred.lastShown.y - (me.y + pred.off.y);
+      if (Math.hypot(jx, jy) < 64) { pred.off.x += jx; pred.off.y += jy; } else { pred.off.x = 0; pred.off.y = 0; }
+    }
+    const kd = Math.exp(-dt * 10); pred.off.x *= kd; pred.off.y *= kd;
+    pred.me = { x: me.x + pred.off.x, y: me.y + pred.off.y, face: me.face, gr: me.grounded, vx: me.vx };
+  }
+
   const INTERP = 90; // 毫秒：插值延迟，平滑网络抖动
   function viewFromSnaps() {
     const S = state.snaps; if (!S.length) return null;
@@ -359,7 +420,11 @@
     });
     let key = b.key;
     if (a.key && b.key) key = [a.key[0] + (b.key[0] - a.key[0]) * k, a.key[1] + (b.key[1] - a.key[1]) * k, b.key[2]];
-    return { lv: L.lv, ph: L.ph, pt: L.pt, tm: L.tm, dn: L.dn, players, key, g: L.g, d: L.d, f: L.f, pl: L.pl, dy: L.dy, tr: L.tr, w: L.w, gp: L.gp, mv: (a.mv && b.mv && a.lv === b.lv) ? b.mv.map((m, i) => [a.mv[i][0] + (m[0] - a.mv[i][0]) * k, a.mv[i][1] + (m[1] - a.mv[i][1]) * k]) : L.mv };
+    if (pred.me) {                                  // 自己用预测位置
+      const i = players.findIndex(p => p.id === state.myId);
+      if (i >= 0) { Object.assign(players[i], pred.me); pred.lastShown = { x: pred.me.x, y: pred.me.y }; if (key && key[2] === state.myId) key = [pred.me.x + 1, pred.me.y - 18, key[2]]; }
+    } else pred.lastShown = null;
+    return { lv: L.lv, ph: L.ph, pt: L.pt, tm: L.tm, dn: L.dn, players, key, g: L.g, d: L.d, f: L.f, pl: L.pl, dy: L.dy, tr: L.tr, w: L.w, gp: L.gp, x: L.x || null, mv: (a.mv && b.mv && a.lv === b.lv) ? b.mv.map((m, i) => [a.mv[i][0] + (m[0] - a.mv[i][0]) * k, a.mv[i][1] + (m[1] - a.mv[i][1]) * k]) : L.mv };
   }
 
   // ---------------- 渲染 ----------------
@@ -416,7 +481,7 @@
       if (paused) L.acc = 0;
       if (L.sim.events.length) { onEvents(L.sim.events); L.sim.events = []; }
       v = viewFromSim(L.sim);
-    } else if (state.mode === 'online') v = viewFromSnaps();
+    } else if (state.mode === 'online') { predStep(dt); v = viewFromSnaps(); }
     if (!v) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, cv.width, cv.height); return; }
     state.view = v;
     const L = LEVELS[v.lv];

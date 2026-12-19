@@ -150,9 +150,24 @@
     }
   }
 
+  // 本局按人数生成的地图（第 7 关以后的草稿关卡会随人数变化）
+  function viewLevel(L, n) {
+    const G = RopeSim.gridFor ? RopeSim.gridFor(L, n) : L.grid;
+    if (G === L.grid) return L;
+    L._viewN = L._viewN || {};
+    if (L._viewN[n]) return L._viewN[n];
+    const V = Object.create(L); V.grid = G; V.colAt = {};
+    (L.collapses || []).forEach((c, i) => { for (let x = c.x1; x <= c.x2; x++) V.colAt[c.y * L.w + x] = i; });
+    const nc = (L.collapses || []).length;
+    (L.fakegoals || []).forEach((f, i) => { for (let x = f.x1; x <= f.x2; x++) V.colAt[(f.y + 1) * L.w + x] = nc + i; });
+    return (L._viewN[n] = V);
+  }
+
   function drawLevel(v, L, x0, y0, x1, y1) {
+    L = viewLevel(L, v.players.length);
+    const XS = v.x || null;
     const g = ctx; TH = themeOf(v.lv);
-    const isG = (x, y) => { if (x < 0 || x >= L.w || y < 0 || y >= L.h) return false; const c = L.grid[y][x]; return c === '#' || c === 'X'; };
+    const isG = (x, y) => { if (x < 0 || x >= L.w || y < 0 || y >= L.h) return false; const c = L.grid[y][x]; return c === '#' || c === 'X' || c === 'Y'; };
     const tx0 = Math.max(0, Math.floor(x0 / T)), tx1 = Math.min(L.w - 1, Math.floor(x1 / T));
     const ty0 = Math.max(0, Math.floor(y0 / T)), ty1 = Math.min(L.h - 1, Math.floor(y1 / T));
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
@@ -162,7 +177,11 @@
       if (c === 'X' && ds === 1) {
         g.fillStyle = 'rgba(58,77,99,.12)'; g.fillRect(X, Y, T, T);
         g.strokeStyle = 'rgba(58,77,99,.45)'; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.strokeRect(X + 1, Y + 1, T - 2, T - 2); g.setLineDash([]);
-      } else if (c === '#' || c === 'X') {
+      } else if (c === 'Y' && XS && XS.co[L.colAt[ty * L.w + tx]] && XS.co[L.colAt[ty * L.w + tx]][0] === 2) {
+        // 塌陷：整段地面往下掉
+        const fy = XS.co[L.colAt[ty * L.w + tx]][1];
+        if (fy < 400) { g.globalAlpha = Math.max(0, 1 - fy / 400); g.fillStyle = TH.gr; g.fillRect(X, Y + fy, T, T); g.fillStyle = TH.top; g.fillRect(X, Y + fy, T, 7); g.globalAlpha = 1; }
+      } else if (c === '#' || c === 'X' || c === 'Y') {
         // 马里奥式地面：顶上一条草边（带小草），下面是土，土里有零星石子，露出的侧面颜色更深
         g.fillStyle = TH.gr; g.fillRect(X - 0.5, Y - 0.5, T + 1, T + 1);
         const topOpen = !isG(tx, ty - 1);
@@ -238,7 +257,30 @@
       } else if (c === '^') {
         g.fillStyle = COL.spike;
         for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(X + i * 16 + 1, Y + T); g.lineTo(X + i * 16 + 8, Y + 14); g.lineTo(X + i * 16 + 15, Y + T); g.fill(); }
-      } else if (c === 'A' || c === 'B') {
+      } else if (c === 'Z') {
+        // 落刺：天花板上的一排尖刺，触发后直接掉下来
+        const di = (L.drops || []).findIndex(d => ty === d.y && tx >= d.x1 && tx <= d.x2);
+        const st = XS && XS.dr[di] ? XS.dr[di] : [0, 0];
+        if (st[0] < 3) {
+          const yy = Y + (st[0] === 2 ? st[1] : 0);
+          g.fillStyle = '#8E8E93'; g.fillRect(X, yy, T, 6);
+          g.fillStyle = COL.spike; for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(X + i * 16 + 1, yy + 6); g.lineTo(X + i * 16 + 8, yy + 24); g.lineTo(X + i * 16 + 15, yy + 6); g.fill(); }
+        }
+      } else if (c === '!') {
+        const b = XS && XS.bump && XS.bump[0] === tx && XS.bump[1] === ty && XS.bump[2] < 0.2 ? -Math.sin(XS.bump[2] / 0.2 * Math.PI) * 6 : 0;
+        g.fillStyle = '#1C1C1E'; g.fillRect(X, Y + b, T, T); g.fillStyle = '#FFFFFF'; g.fillRect(X + 2, Y + 2 + b, T - 4, T - 4);
+        g.fillStyle = XS && XS.oo ? '#9B6BFF' : '#FFC400'; g.fillRect(X + 13, Y + 6 + b, 6, 13); g.fillRect(X + 13, Y + 22 + b, 6, 5);
+      } else if (c === '1' || c === '2') {
+        const on = XS ? (c === '1' ? XS.oo === 0 : XS.oo === 1) : c === '1';
+        const col = c === '1' ? '#FFC400' : '#9B6BFF', dk = c === '1' ? '#D99A00' : '#6E44D9';
+        if (on) { g.fillStyle = dk; g.fillRect(X, Y, T, T); g.fillStyle = col; g.fillRect(X + 2, Y + 2, T - 4, T - 4); g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(X + 2, Y + 2, T - 4, 4); }
+        else { g.strokeStyle = col; g.lineWidth = 2; g.setLineDash([4, 4]); g.strokeRect(X + 2, Y + 2, T - 4, T - 4); g.setLineDash([]); }
+      } else if (c === 'l') {
+        const on = v.g.l && v.g.l[0];
+        g.fillStyle = '#48484A'; g.fillRect(X + 6, Y + T - 6, T - 12, 6);
+        g.save(); g.translate(X + T / 2, Y + T - 6); g.rotate(on ? 0.7 : -0.7);
+        g.fillStyle = '#8E8E93'; g.fillRect(-2, -20, 4, 20); g.fillStyle = on ? '#34C759' : '#FF3B30'; g.beginPath(); g.arc(0, -21, 5, 0, Math.PI * 2); g.fill(); g.restore();
+      } else if (c >= 'A' && c <= 'Z' && L.links[c.toLowerCase()]) {
         const ch = c.toLowerCase(), link = L.links[ch], gs = v.g[ch] || [0, 0, 1];
         const solid = link.mode === 'bridge' ? gs[0] : !gs[0];
         if (link.mode === 'bridge') {
@@ -319,12 +361,110 @@
       g.fillText(left ? String(left) : '✓', 0, 8);
       g.restore();
     }
+    if (XS) drawExt(v, L, XS, x0, y0, x1, y1);
     // 门（旧式终点：没有终点标牌的关卡）
     const D = !meta.goal && (L._door || (L._door = doorOf(L)));
     if (D) {
       g.fillStyle = '#48484A'; g.fillRect(D.x - 3, D.y - 3, T + 6, T * 2 + 3);
       g.fillStyle = v.d ? '#FFF4C2' : COL.door; g.fillRect(D.x, D.y, T, T * 2);
       if (!v.d) { g.fillStyle = COL.key; g.fillRect(D.x + T / 2 - 3, D.y + T - 4, 6, 6); g.fillRect(D.x + T / 2 - 1, D.y + T + 2, 2, 6); }
+    }
+  }
+  function drawSign(X, Y, left) {
+    const g = ctx;
+    g.fillStyle = '#8E8E93'; g.fillRect(X - 2, Y - 54, 4, 54);
+    g.fillStyle = '#fff'; g.fillRect(X - 20, Y - 88, 40, 36); g.strokeStyle = '#1C1C1E'; g.lineWidth = 2; g.strokeRect(X - 20, Y - 88, 40, 36);
+    g.fillStyle = '#0A84FF'; g.font = '700 22px -apple-system, "SF Pro Display", sans-serif'; g.textAlign = 'center'; g.fillText(String(left), X, Y - 62);
+  }
+  // 第 7 关以后的新机关
+  function drawExt(v, L, XS, x0, y0, x1, y1) {
+    const g = ctx, n = v.players.length;
+    // 第二把以后的锁
+    let li = 0, first = true;
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.grid[y][x] === 'D') {
+      if (first) { first = false; continue; }
+      if (!XS.lk[li++]) {
+        const X = x * T, Y = (y - 1) * T;
+        g.fillStyle = '#48484A'; g.fillRect(X, Y, T, T * 2); g.fillStyle = '#5A5A5E'; g.fillRect(X + 3, Y + 3, T - 6, T * 2 - 6);
+        g.fillStyle = COL.key; g.beginPath(); g.arc(X + T / 2, Y + T - 4, 5, 0, Math.PI * 2); g.fill(); g.fillRect(X + T / 2 - 2, Y + T - 2, 4, 10);
+      }
+    }
+    for (const k of XS.ks) if (!k[3]) drawKey(k[0], k[1], env.now() / 1000);
+    // 假存档旗：画得和真的一模一样
+    for (const f of L.fakeflags || []) {
+      const X = f.x * T, Y = f.y * T, top = Y - 46, fy = Y + T - 16;
+      g.fillStyle = '#FFFFFF'; g.fillRect(X + 9, top, 3, Y + T - top);
+      g.beginPath(); g.arc(X + 10.5, top, 4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(X + 4, Y + T - 4, 13, 4);
+      g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.moveTo(X + 12, fy); g.quadraticCurveTo(X + 20, fy + 2, X + 29, fy + 6); g.lineTo(X + 12, fy + 13); g.closePath(); g.fill();
+    }
+    // 假终点：和真终点一样，塌的时候一起掉下去
+    const nc = (L.collapses || []).length;
+    (L.fakegoals || []).forEach((f, i) => {
+      const st = XS.co[nc + i] || [0, 0], fy = st[0] === 2 ? st[1] : 0;
+      if (fy > 500) return;
+      drawSign(f.x * T + T / 2, f.y * T + T + fy, Math.max(1, n - (v.gp || 0)));
+    });
+    // 移动方块
+    for (const [x, y, w, h, crush] of XS.so) {
+      if (x > x1 || x + w < x0 || y > y1 || y + h < y0) continue;
+      if (crush) {
+        g.fillStyle = TH.grd; g.fillRect(x, y, w, h); g.fillStyle = TH.gr; g.fillRect(x + 3, y, w - 6, h - 3);
+        g.fillStyle = '#1C1C1E'; for (let k = 6; k < w - 6; k += 16) g.fillRect(x + k, y + h - 6, 8, 3);
+      } else {
+        g.fillStyle = '#5A6070'; g.fillRect(x, y, w, h); g.fillStyle = '#7C8496'; g.fillRect(x + 2, y + 2, w - 4, h - 4);
+        g.fillStyle = '#FFD60A'; for (let k = 0; k < w; k += 12) g.fillRect(x + k, y + h - 5, 6, 3);
+      }
+    }
+    // 箱子
+    for (const [x, y] of XS.bx) {
+      g.fillStyle = '#8A5A2B'; g.fillRect(x, y, 30, 30); g.fillStyle = '#C8874A'; g.fillRect(x + 2, y + 2, 26, 26);
+      g.strokeStyle = '#8A5A2B'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 3, y + 3); g.lineTo(x + 27, y + 27); g.moveTo(x + 27, y + 3); g.lineTo(x + 3, y + 27); g.stroke();
+    }
+    // 升柱
+    (XS.pi || []).forEach(([x, y, h], i) => {
+      const base = L.pillars[i].y * T + T;
+      g.fillStyle = '#5A6070'; g.fillRect(x, y, 3 * T, 10);
+      g.strokeStyle = '#7C8496'; g.lineWidth = 3; g.beginPath();
+      for (let yy = y + 10, k = 0; yy < base; yy += 8, k++) g.lineTo(x + 1.5 * T + (k % 2 ? 8 : -8), yy);
+      g.stroke();
+    });
+    // 吊篮：红框 + 头上的数字（还差几个人）
+    (XS.cg || []).forEach(([x, y, cnt, need, cw, ch]) => {
+      const w = cw * T, h = ch * T, top = y - h;
+      g.strokeStyle = 'rgba(200,200,210,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + w / 2, top - 14); g.lineTo(x + w / 2, Math.min(top - 14, y0 - 10)); g.stroke();
+      g.strokeStyle = '#E5392D'; g.lineWidth = 4; g.strokeRect(x + 2, top, w - 4, h);
+      g.fillStyle = '#E5392D'; g.fillRect(x, y, w, C.MOVER_H);
+      const left = Math.max(0, need - cnt);
+      g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(x + w / 2, top - 14, 12, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#E5392D'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = left ? '#E5392D' : '#34C759'; g.font = '700 15px -apple-system, "SF Pro Display", sans-serif'; g.textAlign = 'center'; g.fillText(left ? String(left) : '✓', x + w / 2, top - 9);
+    });
+    // 刺球
+    for (const b of L.balls || []) {
+      const cx = b.x * T + T / 2, cy = b.y * T + T / 2;
+      g.fillStyle = '#6E6E78'; g.beginPath();
+      for (let k = 0; k < 16; k++) { const r = k % 2 ? 6 : 12, a = k * Math.PI / 8 + env.now() / 900; g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      g.closePath(); g.fill(); g.fillStyle = '#9A9AA4'; g.beginPath(); g.arc(cx, cy, 4, 0, Math.PI * 2); g.fill();
+    }
+    // 旋转火棍
+    for (const f of L.firebars || []) {
+      const cx = f.x * T + T / 2, cy = f.y * T + T / 2, a = XS.t * f.speed;
+      for (let k = 0; k <= f.len; k++) { const bx = cx + Math.cos(a) * k * T * 0.9, by = cy + Math.sin(a) * k * T * 0.9; g.fillStyle = '#FF7A00'; g.beginPath(); g.arc(bx, by, 7, 0, Math.PI * 2); g.fill(); g.fillStyle = '#FFD60A'; g.beginPath(); g.arc(bx, by, 3.5, 0, Math.PI * 2); g.fill(); }
+    }
+    // 追刺
+    for (const cx of XS.ch || []) {
+      if (cx == null) continue;
+      g.fillStyle = '#D7263D'; g.fillRect(cx - 400, y0 - 20, 400, y1 - y0 + 40);
+      g.fillStyle = '#FF4F5E'; for (let yy = Math.floor(y0 / 16) * 16; yy < y1 + 16; yy += 16) { g.beginPath(); g.moveTo(cx, yy); g.lineTo(cx + 12, yy + 8); g.lineTo(cx, yy + 16); g.fill(); }
+    }
+    // 熔岩
+    if (XS.lv != null) {
+      const ly = XS.lv, tt = env.now() / 1000;
+      g.fillStyle = '#FF5A1F'; g.beginPath(); g.moveTo(x0 - 10, y1 + 20);
+      for (let xx = x0 - 10; xx <= x1 + 10; xx += 8) g.lineTo(xx, ly + Math.sin(xx / 30 + tt * 3) * 3);
+      g.lineTo(x1 + 10, y1 + 20); g.closePath(); g.fill();
+      g.fillStyle = '#FFB020'; for (let xx = Math.floor(x0 / 40) * 40; xx < x1; xx += 40) g.fillRect(xx + ((tt * 20) % 40), ly + 6, 10, 3);
     }
   }
   function metaOf(L) {
@@ -334,7 +474,7 @@
       const c = L.grid[y][x];
       if (c === 'C' || c === 'H' || c === 'P' || c === 'T' || c === 'X') dynIdx[y * L.w + x] = n++;
       if (c === 'G') goal = { x, y };
-      if (c === 'D') lock = { x, y };
+      if (c === 'D' && !lock) lock = { x, y };
       if (c === 'W' && !(x > 0 && L.grid[y][x - 1] === 'W')) { let x2 = x; while (x2 + 1 < L.w && L.grid[y][x2 + 1] === 'W') x2++; for (let k = x; k <= x2; k++) wAt[y * L.w + k] = wplat.length; wplat.push({ x1: x, x2, y }); }
     }
     return (L._meta = { dynIdx, wAt, wplat, goal, lock: goal ? lock : null });

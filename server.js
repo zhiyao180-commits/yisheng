@@ -38,7 +38,13 @@ function code4() {
   let c; do { c = String(Math.floor(1000 + Math.random() * 9000)); } while (rooms.has(c));
   return c;
 }
-function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); }
+// LAG_MS：仅用于本地测试，模拟往返延迟（一半在发出、一半在收到时）
+const LAG = +process.env.LAG_MS || 0;
+function send(ws, msg) {
+  const data = typeof msg === 'string' ? msg : JSON.stringify(msg);
+  if (LAG) return setTimeout(() => { if (ws && ws.readyState === 1) ws.send(data); }, LAG / 2);
+  if (ws && ws.readyState === 1) ws.send(data);
+}
 function roomInfo(r) {
   return { t: 'room', code: r.code, host: r.host, started: r.started, lv: r.sim ? r.sim.levelIdx : r.lv,
     players: r.members.map(m => ({ id: m.id, name: m.name, look: m.look, online: !!(m.ws || m.bot), bot: !!m.bot })) };
@@ -66,7 +72,8 @@ const members = new Map();    // token -> member
 
 wss.on('connection', (ws) => {
   let me = null;
-  ws.on('message', (raw) => {
+  ws.on('message', (raw0) => { if (LAG) return setTimeout(() => onMsg(raw0), LAG / 2); onMsg(raw0); });
+  const onMsg = (raw) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
     if (msg.t === 'ping') return send(ws, { t: 'pong', c: msg.c });
 
@@ -168,7 +175,7 @@ wss.on('connection', (ws) => {
       case 'reset': if (r && r.sim) r.sim.requestRespawn(); break;
       case 'emote': if (r && r.sim) r.sim.emote(me.id, Math.max(0, Math.min(7, msg.i | 0))); break;
     }
-  });
+  };
   ws.on('close', () => { if (me && me.ws === ws) { if (me.room) leaveRoom(me, false); else { me.ws = null; me.offlineAt = Date.now(); } } });
 });
 
