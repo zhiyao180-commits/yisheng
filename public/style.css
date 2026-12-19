@@ -128,3 +128,5 @@ footer { position: fixed; bottom: calc(10px + var(--sb)); left: 0; right: 0; tex
 .stepper button { font: inherit; font-size: 20px; width: 44px; height: 32px; border: 0; background: transparent; color: var(--text); cursor: pointer; }
 .stepper button:disabled { color: #C7C7CC; }
 .stepper span { min-width: 22px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; border-left: 1px solid #D8D8DC; border-right: 1px solid #D8D8DC; line-height: 18px; }
+.players li .kick { font: inherit; font-size: 14px; color: var(--red); background: transparent; border: 0; padding: 6px 4px 6px 10px; cursor: pointer; }
+.players li .kick:active { opacity: .5; }

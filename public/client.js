@@ -106,6 +106,7 @@
       }
       case 'err': state.pendingPass = null; $('homeMsg').style.color = ''; $('homeMsg').textContent = m.m; $('roomMsg').textContent = m.m; break;
       case 'left': state.room = null; state.mode = null; show('home'); break;
+      case 'kicked': state.room = null; state.mode = null; if (typeof stopGame === 'function') stopGame(); show('home'); $('homeMsg') && ($('homeMsg').textContent = '你已被房主移出房间'); break;
       case 's':
         m.rt = performance.now();
         state.snaps.push(m); if (state.snaps.length > 30) state.snaps.shift();
@@ -150,6 +151,12 @@
       const s = document.createElement('span'); s.textContent = `${i + 1}. ${p.name}` + (p.id === state.myId ? '（我）' : ''); li.appendChild(s);
       const tag = document.createElement('span'); tag.className = 'tag' + (p.online ? '' : ' off');
       tag.textContent = p.bot ? '人机' : !p.online ? '离线' : (p.id === r.host ? '房主' : ''); li.appendChild(tag);
+      if (r.host === state.myId && p.id !== state.myId) {
+        const k = document.createElement('button'); k.className = 'kick'; k.textContent = '移出';
+        k.setAttribute('aria-label', '移出 ' + p.name);
+        k.onclick = () => { if (p.bot || confirm('将「' + p.name + '」移出房间？')) wsSend({ t: 'kick', id: p.id }); };
+        li.appendChild(k);
+      }
       ul.appendChild(li);
     });
     const lp = $('lookPicker'); lp.innerHTML = '';
@@ -315,26 +322,15 @@
   };
 
   // ---------------- 教学引导 ----------------
-  const TUT = [
-    { t: '移动', p: '在屏幕左半边按住，向左或向右拖动即可移动。手指不必离开屏幕，摇杆会跟随手指。', z: 'left' },
-    { t: '跳跃', p: '轻点屏幕右半边即可跳跃，按住更久会跳得更高。可以一边移动一边跳。', z: 'right' },
-    { t: '绳子', p: '所有人按加入顺序被绳子依次连接。一个人掉下去会拖累队友；站稳不动的人最能扛住绳子。', z: '' },
-    { t: '配合', p: '可以踩在队友头上再跳，先上去的人向前走能把队友拽上来。点击右上角“喊话”向队友发送提示。', z: '' },
-  ];
-  let tutI = 0;
-  function maybeTutorial() { if (!localStorage.getItem('ys_tut')) startTutorial(); }
-  function startTutorial() { tutI = 0; $('tutorial').classList.remove('hidden'); renderTut(); }
-  function renderTut() {
-    const s = TUT[tutI];
-    $('tutStep').textContent = `操作说明 ${tutI + 1} / ${TUT.length}`;
-    $('tutTitle').textContent = s.t; $('tutText').textContent = isTouch ? s.p : s.p + (tutI < 2 ? '（电脑：方向键或 A/D 移动，空格跳跃）' : '');
-    document.querySelector('.tut-zone.left').classList.toggle('show', s.z === 'left');
-    document.querySelector('.tut-zone.right').classList.toggle('show', s.z === 'right');
-    $('tutNext').textContent = tutI === TUT.length - 1 ? '开始' : '下一步';
+  // 操作说明：一页说完。左右两块区域直接标出移动和跳跃
+  function maybeTutorial() { if (!localStorage.getItem('ys_tut2')) startTutorial(); }
+  function startTutorial() {
+    $('tutorial').classList.remove('hidden');
+    $('tutText').textContent = isTouch ? '踩在队友头上能跳得更高；先上去的人往前走，就能把队友拉上来。' : '方向键移动，空格跳跃。踩在队友头上能跳得更高；先上去的人往前走，就能把队友拉上来。';
+    document.querySelectorAll('.tut-zone').forEach(z => z.classList.toggle('show', isTouch));
   }
-  const endTut = () => { $('tutorial').classList.add('hidden'); localStorage.setItem('ys_tut', '1'); };
-  $('tutNext').onclick = () => { if (++tutI >= TUT.length) endTut(); else renderTut(); };
-  $('tutSkip').onclick = endTut;
+  const endTut = () => { $('tutorial').classList.add('hidden'); localStorage.setItem('ys_tut2', '1'); };
+  $('tutNext').onclick = endTut;
 
   // ---------------- 视图状态 ----------------
   function membersById() {
@@ -391,8 +387,9 @@
     const v = state.view; if (!v) return;
     const L = LEVELS[v.lv];
     $('hudLevel').innerHTML = `<span class="lvno">${v.lv + 1}</span>${L.name}<span class="sep"></span><span class="tm">${fmtT(v.tm)}</span>`;
-    $('hudStats').textContent = state.mode === 'online' ? `${state.ping} ms` : '';
-    $('hudStats').classList.toggle('hidden', state.mode !== 'online');
+    // 延迟正常时不显示；超过 150 毫秒才提示
+    $('hudStats').textContent = state.mode === 'online' && state.ping > 150 ? `${state.ping} ms` : '';
+    $('hudStats').classList.toggle('hidden', !(state.mode === 'online' && state.ping > 150));
   }
 
   function centerCard(v) {
@@ -428,8 +425,11 @@
     if (!v) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, cv.width, cv.height); return; }
     state.view = v;
     const L = LEVELS[v.lv];
-    if (v.lv !== state.lastLv) { state.lastLv = v.lv; state.cam.init = false; showToast(L.name, `第 ${v.lv + 1} 关`); }
-    if (v.ph === 'dead' && !state.deadShown) { state.deadShown = true; }
+    if (v.lv !== state.lastLv) { state.lastLv = v.lv; state.cam.init = false; R.resetFx(); showToast(L.name, `第 ${v.lv + 1} 关`); }
+    if (v.ph === 'dead' && !state.deadShown) {        // 有人死了：屏幕抖一下，每个人原地"噗"一团白烟
+      state.deadShown = true; state.shake = now + 280;
+      for (const p of v.players) R.poof(p.x + C.PW / 2, p.y + C.PH / 2);
+    }
     if (v.ph !== 'dead') state.deadShown = false;
     if (toastT && now > toastT) { $('banner').classList.add('hidden'); toastT = 0; }
     if (now > hudT) { updateHud(); hudT = now + 250; }
@@ -448,16 +448,18 @@
     const k = 1 - Math.pow(0.0015, dt);
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, cv.width, cv.height);
     const s = zoom * DPR;
-    ctx.setTransform(s, 0, 0, s, -Math.round(cam.x * s), -Math.round(cam.y * s));
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    R.drawBackground(v.lv, cam.x, cam.y, vw, vh);
+    const sh = state.shake && now < state.shake ? (state.shake - now) / 280 * 4 : 0;
+    const shx = sh ? (Math.random() - 0.5) * 2 * sh : 0, shy = sh ? (Math.random() - 0.5) * 2 * sh : 0;
+    ctx.setTransform(s, 0, 0, s, -Math.round((cam.x + shx) * s), -Math.round((cam.y + shy) * s));
     ctx.imageSmoothingEnabled = false;
     R.opts.myId = state.myId; R.opts.mode = state.mode; R.opts.signSpin = state.signSpin || 0;
     R.drawLevel(v, L, cam.x, cam.y, cam.x + vw, cam.y + vh);
     if (v.key && v.key[0] > -500) R.drawKey(v.key[0], v.key[1], now / 1000);
     R.drawPlayers(v, now);
-    if (v.ph === 'dead') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(0, 0, cv.width, cv.height); }
+    if (v.ph === 'dead') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(0, 0, cv.width, cv.height); }
   }
   requestAnimationFrame(frame);
 

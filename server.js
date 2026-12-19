@@ -125,6 +125,15 @@ wss.on('connection', (ws) => {
         broadcast(r, roomInfo(r));
         break;
       }
+      case 'kick': {                                      // 房主把某人移出房间（离线占位的人也能移出）
+        if (!r || r.host !== me.id) return;
+        const t = r.members.find(x => x.id === (msg.id | 0));
+        if (!t || t === me) return;
+        if (t.bot) { r.members = r.members.filter(x => x !== t); if (r.sim) r.sim.removePlayer(t.id); broadcast(r, roomInfo(r)); return; }
+        const tws = t.ws; leaveRoom(t, true);
+        if (tws) send(tws, { t: 'kicked' });
+        return;
+      }
       case 'bot': {                                       // 测试人机：房主在大厅里增减
         if (!r || r.host !== me.id || r.started) return;
         if (msg.add) {
