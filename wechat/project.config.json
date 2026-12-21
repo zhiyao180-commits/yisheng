@@ -1,0 +1,16 @@
+{
+  "description": "一绳到底 · 微信小游戏",
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "wx5a6d4a799900b31b",
+  "projectname": "一绳到底",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "postcss": true,
+    "uploadWithSourceMap": true
+  },
+  "packOptions": { "ignore": [], "include": [] }
+}

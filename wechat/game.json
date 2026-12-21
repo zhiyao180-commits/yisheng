@@ -1,0 +1,8 @@
+{
+  "deviceOrientation": "landscape",
+  "showStatusBar": false,
+  "networkTimeout": {
+    "connectSocket": 60000,
+    "request": 60000
+  }
+}
